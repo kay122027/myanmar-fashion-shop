@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shwe Pyi Fashion — Myanmar Traditional Boutique</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --maroon: #5A1826;
+            --maroon-dark: #3D0E18;
+            --gold: #C59B27;
+            --cream: #FAF6F0;
+        }
+        body {
+            background-color: var(--cream);
+            color: #26191D;
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        .navbar-boutique {
+            background: linear-gradient(90deg, var(--maroon-dark), var(--maroon));
+            border-bottom: 2px solid var(--gold);
+        }
+        .brand-gold {
+            color: #F3D27A !important;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+        .btn-gold {
+            background-color: var(--gold);
+            color: #1E1417;
+            font-weight: 600;
+            border: none;
+        }
+        .btn-gold:hover {
+            background-color: #B0871A;
+            color: #fff;
+        }
+        .btn-maroon {
+            background-color: var(--maroon);
+            color: #fff;
+            border: none;
+        }
+        .btn-maroon:hover {
+            background-color: var(--maroon-dark);
+            color: #fff;
+        }
+        .hero-banner {
+            background: linear-gradient(120deg, rgba(61,14,24,0.95), rgba(90,24,38,0.88));
+            color: #FFFDF9;
+            border-radius: 16px;
+            border: 1px solid rgba(197,155,39,0.45);
+        }
+        .product-card {
+            border: 1px solid rgba(90,24,38,0.1);
+            border-radius: 14px;
+            overflow: hidden;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            background: #FFFFFF;
+        }
+        .product-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 24px rgba(90,24,38,0.12);
+        }
+        .section-title {
+            border-left: 4px solid var(--gold);
+            padding-left: 12px;
+            font-weight: 700;
+            color: var(--maroon-dark);
+        }
+        .boutique-card {
+            background: #FFFFFF;
+            border: 1px solid rgba(90,24,38,0.1);
+            border-radius: 14px;
+        }
+        .modal {
+    z-index: 2000 !important;
+}
+.modal-backdrop {
+    z-index: 1990 !important;
+}
+.modal-content {
+    position: relative;
+    z-index: 2010;
+    background-color: #ffffff;
+}
+
+
+
+
+
+    </style>
+    
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark navbar-boutique px-4 py-3 shadow-sm">
+    <a class="navbar-brand brand-gold fs-5" href="/">✦ Myanmar Traditional Dress Fashion Online Shopping</a>
+    <!-- <div class="ms-auto d-flex align-items-center gap-2">
+            <a href="{{ url_for('home') }}" class="btn btn-outline-light btn-sm">Home</a> -->
+            <!-- <a href="/" class="btn btn-outline-light btn-sm">Shop</a>
+            <a href="/cart" class="btn btn-gold btn-sm">Cart</a>
+            {% if current_user or session.get('is_admin') or session.get('user_id') %}
+    {% if current_user and current_user.is_admin or session.get('is_admin') %}
+        <a href="/admin" class="btn btn-warning btn-sm fw-semibold">Admin Panel</a>
+    {% else %}
+        <a href="/orders" class="btn btn-outline-warning btn-sm">My Orders</a>
+    {% endif %}
+    <a href="{{ url_for('logout') }}" class="btn btn-outline-light btn-sm">Logout</a>
+    {% else %}
+        <a href="/auth" class="btn btn-outline-warning btn-sm">Login / Register</a>
+    {% endif %} -->
+    <div class="ms-auto d-flex align-items-center gap-2">
+          <a href="{{ url_for('home') }}" class="btn btn-outline-light btn-sm">Home</a>
+          {% if session.get('entered_site') %}
+            <a href="{{ url_for('index') }}" class="btn btn-outline-light btn-sm">Shop</a>
+            <a href="/cart" class="btn btn-warning btn-sm fw-semibold">Cart</a>
+            {% if current_user or session.get('is_admin') or session.get('user_id') %}
+              {% if current_user and current_user.is_admin or session.get('is_admin') %}
+                <a href="/admin" class="btn btn-warning btn-sm fw-semibold">Admin Panel</a>
+              {% else %}
+                <a href="/orders" class="btn btn-outline-warning btn-sm">My Orders</a>
+              {% endif %}
+              <a href="{{ url_for('logout') }}" class="btn btn-outline-light btn-sm">Logout</a>
+            {% else %}
+              <a href="/auth" class="btn btn-outline-warning btn-sm">Login / Register</a>
+            {% endif %}
+          {% endif %}
+        
+        </div>
+</nav>
+
+<div class="container my-4">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for cat, msg in messages %}
+            <div class="alert alert-{{ cat }} alert-dismissible fade show rounded-3" role="alert">
+                {{ msg }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+
+    <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+        <span>© 2026 SHWE PYI BOUTIQUE — Myanmar Traditional Wear</span>
+        <div class="d-flex align-items-center gap-2">
+           {% if session.get('is_admin') %}
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-sm btn-warning fw-semibold">
+        Admin Dashboard
+    </a>
+    <a href="{{ url_for('logout') }}" class="btn btn-sm btn-outline-light">
+        Logout
+    </a>
+    {% else %}
+    {% endif %}
+        </div>
+    </div>
+</footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

@@ -1,0 +1,1237 @@
+import smtplib
+import threading
+import os
+import random
+import uuid
+import re
+from datetime import datetime, date
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
+from flask import Flask, render_template, request, redirect, url_for, session, flash
+from flask_sqlalchemy import SQLAlchemy
+from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
+
+from ml_engine import get_recommendations_and_segments
+
+app = Flask(__name__)
+ADMIN_EMAIL = "kayzinmyat631@gmail.com"
+ADMIN_APP_PASSWORD = "slhlsqxijyuccoag"
+app.secret_key = 'myanmar_boutique_secret_key'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///shop.db'
+app.config['UPLOAD_FOLDER'] = 'static/uploads'
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+db = SQLAlchemy(app)
+
+
+# ================= 1. DATABASE TABLES =================
+class User(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100))
+    email = db.Column(db.String(100), unique=True)
+    password = db.Column(db.String(225))
+    is_admin = db.Column(db.Boolean, default=False)
+    customer_group = db.Column(db.String(20), default='New')  # New, Normal, VIP, VVIP
+    total_spent = db.Column(db.Integer, default=0)
+    order_count = db.Column(db.Integer, default=0)
+
+
+class Category(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), unique=True)
+
+
+class Product(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100))
+    category_id = db.Column(db.Integer, db.ForeignKey('category.id'))
+    fabric = db.Column(db.String(50))
+    color = db.Column(db.String(50))
+    pattern = db.Column(db.String(50))
+    occasion = db.Column(db.String(50))
+    side_style = db.Column(db.String(100), nullable=True)
+
+    price = db.Column(db.Integer)
+    description = db.Column(db.Text)
+    image = db.Column(db.String(200))
+    is_hot = db.Column(db.Boolean, default=False)
+    target_group = db.Column(db.String(20), default='All')  # All, VVIP, VIP, Normal, New
+    discount_price = db.Column(db.Integer, nullable=True)
+    category = db.relationship('Category', backref='products')
+    variants = db.relationship('ProductVariant', backref='product', cascade="all, delete-orphan")
+
+
+class ProductVariant(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'))
+    size = db.Column(db.String(10))
+    stock = db.Column(db.Integer, default=0)
+
+
+class Order(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    phone = db.Column(db.String(30))
+    shipping_address = db.Column(db.Text)
+    payment_method = db.Column(db.String(50), default='COD')
+    payment_ref = db.Column(db.String(120), nullable=True)
+    subtotal_amount = db.Column(db.Integer, default=0)
+    discount_percent = db.Column(db.Integer, default=0)
+    discount_amount = db.Column(db.Integer, default=0)
+    total_amount = db.Column(db.Integer)
+    status = db.Column(db.String(20), default='Pending')
+    created_at = db.Column(db.DateTime, default=datetime.now)
+    user = db.relationship('User', backref='orders')
+    items = db.relationship('OrderItem', backref='order', cascade="all, delete-orphan")
+
+
+class OrderItem(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('order.id'))
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'))
+    size = db.Column(db.String(10))
+    quantity = db.Column(db.Integer)
+    price = db.Column(db.Integer)
+    product = db.relationship('Product')
+
+
+class CartItem(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    size = db.Column(db.String(10), nullable=False)
+    quantity = db.Column(db.Integer, default=1)
+    added_at = db.Column(db.DateTime, default=datetime.now)
+
+    user = db.relationship('User', backref='cart_items')
+    product = db.relationship('Product')    
+
+
+# ================= HELPER FUNCTIONS (GROUP & DISCOUNT LOGIC) =================
+def sync_customer_group(user):
+    """
+    ဝယ်ယူမှုအကြိမ်ရေ နဲ့ စုစုပေါင်းသုံးငွေပေါ်မူတည်ပြီး User Group ကို Auto သတ်မှတ်သည်။
+    - VVIP: 4,000,000 Ks (သိန်း 40) ကျော်
+    - VIP: 2,000,000 Ks (သိန်း ၂၀) ကျော်
+    - Normal: 1,000,000 Ks (၁၀ သိန်း) အထက်
+    - New: ကျန်ရှိသူများ
+    """
+    valid_orders = Order.query.filter(Order.user_id == user.id, Order.status != 'Cancelled').all()
+    order_cnt = len(valid_orders)
+    spent_sum = sum(o.total_amount or 0 for o in valid_orders)
+
+    user.order_count = order_cnt
+    user.total_spent = spent_sum
+
+    if spent_sum >= 4000000:
+        user.customer_group = 'VVIP'
+    elif spent_sum > 2000000 or order_cnt >= 20:
+        user.customer_group = 'VIP'
+    elif spent_sum >= 1000000:
+        user.customer_group = 'Normal'
+    else:
+        user.customer_group = 'New'
+
+
+def calculate_order_discount(customer_group, order_subtotal):
+    """
+    Customer Group နဲ့ ယခု Order တန်ဖိုးပေါ်မူတည်ပြီး Discount % တွက်ချက်သည်။
+    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 10% off
+    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 5% off
+    - New: 3% off (marketing)
+    """
+    discount_pct = 0
+    if customer_group == 'VIP' and order_subtotal >= 300000:
+        discount_pct = 10
+    elif customer_group == 'Normal' and order_subtotal >= 200000:
+        discount_pct = 5
+    elif customer_group == 'New':
+        discount_pct = 3
+
+    discount_amt = int(order_subtotal * discount_pct / 100)
+    final_total = order_subtotal - discount_amt
+    return discount_pct, discount_amt, final_total
+
+
+def calculate_vvip_free_discount(customer_group, unit_prices):
+    """
+    VVIP ဖြစ်ပြီး စုစုပေါင်း ၅ ထည် ပြည့်တိုင်း ဈေးအသက်သာဆုံး item ကို Free (0 Ks) တွက်ပေးသည်။
+    """
+    if (customer_group or '').strip().upper() != 'VVIP' or not unit_prices:
+        return 0, 0
+
+    free_qty = len(unit_prices) // 5
+    if free_qty <= 0:
+        return 0, 0
+
+    sorted_prices = sorted(unit_prices)
+    free_amount = sum(sorted_prices[:free_qty])
+    return free_qty, free_amount
+
+
+def get_current_user():
+    if 'user_id' in session:
+        return db.session.get(User, session['user_id'])
+    return None
+
+
+@app.route("/")
+@app.route("/home")
+def home():
+    return render_template("home.html", entered_site=session.get("entered_site", False))
+
+
+# ================= 2. USER SIDE FLOW =================
+@app.route("/enter-site")
+def enter_site():
+    session["entered_site"] = True
+    return redirect(url_for("auth", mode="login"))
+
+
+@app.route("/shop")
+def index():
+    if not session.get("entered_site"):
+        session["entered_site"] = True
+
+    current_user = get_current_user()
+
+    cat_id = request.args.get('category')
+    search_q = request.args.get('q', '').strip()
+    categories = Category.query.all()
+    user_group = current_user.customer_group if current_user else 'New'
+
+    query = Product.query
+    if cat_id:
+        query = query.filter_by(category_id=cat_id)
+
+    if search_q:
+        like_pattern = f"%{search_q}%"
+        search_conditions = [Product.name.ilike(like_pattern)]
+
+        for col_name in ['description', 'color', 'fabric', 'pattern', 'occasion', 'material']:
+            if hasattr(Product, col_name):
+                search_conditions.append(getattr(Product, col_name).ilike(like_pattern))
+
+        if 'Category' in globals() and hasattr(Product, 'category_id'):
+            query = query.outerjoin(Category, Product.category_id == Category.id)
+            search_conditions.append(Category.name.ilike(like_pattern))
+
+        query = query.filter(db.or_(*search_conditions)).distinct()
+
+    products = query.all()
+
+    hot_items = Product.query.filter_by(is_hot=True).limit(4).all()
+    new_items = Product.query.order_by(Product.id.desc()).limit(4).all()
+
+    # Customer ဝယ်ဖူးတဲ့ Category / Color / Product များကို ယူပြီး group_matched_items ကို ဦးစားပေး စီခြင်း
+    bought_product_ids = set()
+    bought_category_ids = set()
+    bought_colors = set()
+
+    if current_user and not current_user.is_admin:
+        past_order_items = (
+            OrderItem.query.join(Order)
+            .filter(Order.user_id == current_user.id, Order.status != 'Cancelled')
+            .all()
+        )
+        for it in past_order_items:
+            if it.product_id:
+                bought_product_ids.add(it.product_id)
+            if it.product:
+                if it.product.category_id:
+                    bought_category_ids.add(it.product.category_id)
+                if it.product.color:
+                    bought_colors.add(it.product.color)
+
+    group_candidates = Product.query.filter(
+        Product.target_group.in_([user_group, 'All'])
+    ).all()
+
+    def _group_match_score(p):
+        score = 0
+        if p.id in bought_product_ids:
+            score -= 100
+        if p.category_id in bought_category_ids:
+            score += 10
+        if p.color and p.color in bought_colors:
+            score += 4
+        if p.target_group == user_group:
+            score += 2
+        return (-score, -p.id)
+
+    group_candidates.sort(key=_group_match_score)
+    group_matched_items = group_candidates[:4]
+
+    # VIP နဲ့ Normal Customer များ Site ထဲ ဝင်လာချိန် သက်ဆိုင်ရာ ဝတ်စုံ လက်ကျန်နည်းနေမှု Notification
+    low_stock_alerts = []
+    if current_user and user_group in ['VIP', 'Normal']:
+        past_items = (
+            OrderItem.query.join(Order)
+            .filter(Order.user_id == current_user.id, Order.status != 'Cancelled')
+            .all()
+        )
+        preferred_cat_ids = list({
+            it.product.category_id for it in past_items
+            if it.product and it.product.category_id
+        })
+
+        candidate_products = Product.query.filter(
+            Product.target_group.in_([user_group, 'All'])
+        ).all()
+
+        for p in candidate_products:
+            if preferred_cat_ids and p.category_id not in preferred_cat_ids:
+                continue
+
+            total_left = sum(v.stock for v in p.variants if v.stock > 0)
+            size_details = [f"{v.size}: {v.stock} ထည်" for v in p.variants if 0 < v.stock <= 5]
+
+            if 0 < total_left <= 10 or size_details:
+                low_stock_alerts.append({
+                    'product_id': p.id,
+                    'name': p.name,
+                    'category': p.category.name if p.category else 'ဝတ်စုံ',
+                    'total_left': total_left,
+                    'size_summary': ', '.join(size_details) if size_details else f"စုစုပေါင်း {total_left} ထည်"
+                })
+        low_stock_alerts = low_stock_alerts[:4]
+
+    rec_items = []
+    rec_ids, _ = get_recommendations_and_segments(
+        db, User, Order, OrderItem, Product,
+        current_user.id if current_user else None
+    )
+    if rec_ids:
+        products_by_id = {
+            p.id: p for p in Product.query.filter(Product.id.in_(rec_ids)).all()
+        }
+        rec_items = [products_by_id[pid] for pid in rec_ids if pid in products_by_id]
+
+    # ================= CUSTOMER NOTIFICATIONS & TIER PROGRESS =================
+    customer_notifications = []
+    upgrade_progress = None
+
+    if current_user and not current_user.is_admin:
+        # 1. Order Status Notifications
+        recent_orders = Order.query.filter_by(user_id=current_user.id).order_by(Order.id.desc()).limit(5).all()
+        for o in recent_orders:
+            if o.status and o.status != 'Pending':
+                customer_notifications.append({
+                    'type': 'order',
+                    'badge': o.status,
+                    'message': f"သင့် Order #{o.id} ရဲ့ အခြေအနေကို {o.status} သို့ ပြောင်းလဲပြီးပါပြီ။"
+                })
+
+        # 2. Group & Discount Notification
+        grp = user_group or 'New'
+        if grp == 'VVIP':
+            disc_text = "VVIP အဆင့် ရရှိထားသဖြင့် အထူး Discount နှင့် ၅ ထည်ဝယ်လျှင် ၁ ထည် Free လက်ဆောင် ခံစားခွင့် ရရှိနေပါသည်။"
+        elif grp == 'VIP':
+            disc_text = "VIP အဆင့် ရရှိထားသဖြင့် အထူး Discount ခံစားခွင့် ရရှိနေပါသည်။"
+        elif grp == 'Normal':
+            disc_text = "Normal အဆင့် ရရှိထားပါသည်။ ဆက်လက် ဝယ်ယူပြီး VIP / VVIP အဆင့်သို့ တက်လှမ်းနိုင်ပါသည်။"
+        else:
+            disc_text = "New Member အဖြစ် ကြိုဆိုပါတယ်။ ဝယ်ယူမှုများအလိုက် Discount ခံစားခွင့် ရရှိနိုင်ပါသည်။"
+
+        customer_notifications.append({
+            'type': 'group',
+            'badge': grp,
+            'message': disc_text
+        })
+
+        # 3. ဝယ်နေကျ (အဝယ်အများဆုံး) Item များ Stock နည်းနေကြောင်း အသိပေးခြင်း
+        purchased_counts = {}
+        all_u_orders = Order.query.filter(
+            Order.user_id == current_user.id,
+            Order.status != 'Cancelled'
+        ).all()
+
+        for ord_obj in all_u_orders:
+            for item in ord_obj.items:
+                pid = getattr(item, 'product_id', None) or (item.variant.product_id if getattr(item, 'variant', None) else None)
+                if pid:
+                    purchased_counts[pid] = purchased_counts.get(pid, 0) + (item.quantity or 1)
+
+        top_product_ids = sorted(purchased_counts, key=purchased_counts.get, reverse=True)
+        for pid in top_product_ids:
+            prod = db.session.get(Product, pid)
+            if prod:
+                low_vars = [v for v in prod.variants if (v.stock or 0) <= 5]
+                if low_vars:
+                    detail_text = ", ".join([f"{v.size} ({v.stock} ထည်)" for v in low_vars])
+                    customer_notifications.append({
+                        'type': 'low_stock',
+                        'badge': 'Low Stock',
+                        'message': f"သင်ဝယ်နေကျ '{prod.name}' မှာ instock နည်းနေပါပြီ — {detail_text} သာ ကျန်ပါတော့တယ်။"
+                    })
+
+        # 4. Tier Upgrade Progress (Normal -> VIP -> VVIP)
+        current_spent = sum(o.total_amount or 0 for o in all_u_orders)
+        normal_min = 1000000
+        vip_min = 2000000
+        vvip_min = 4000000
+
+        if current_spent < normal_min:
+            target_label, target_amount = "Normal", normal_min
+        elif current_spent < vip_min:
+            target_label, target_amount = "VIP", vip_min
+        elif current_spent < vvip_min:
+            target_label, target_amount = "VVIP", vvip_min
+        else:
+            target_label, target_amount = "VVIP", vvip_min
+
+        remaining = max(0, target_amount - current_spent)
+        percent = min(100, int((current_spent / target_amount) * 100))
+
+        upgrade_progress = {
+            'current_spent': current_spent,
+            'target_label': target_label,
+            'target_amount': target_amount,
+            'remaining': remaining,
+            'percent': percent
+        }
+
+    return render_template('index.html',
+                           products=products,
+                           categories=categories,
+                           hot_items=hot_items,
+                           new_items=new_items,
+                           group_matched_items=group_matched_items,
+                           low_stock_alerts=low_stock_alerts,
+                           rec_items=rec_items,
+                           current_user=current_user,
+                           user_group=user_group,
+                           customer_notifications=customer_notifications,
+                           search_q=search_q,
+                           upgrade_progress=upgrade_progress)
+
+
+@app.route('/product/<int:id>')
+def product_detail(id):
+    product = Product.query.get_or_404(id)
+    current_user = get_current_user()
+    return render_template('product_detail.html', product=product, current_user=current_user)
+
+
+@app.route('/add_to_cart/<int:product_id>', methods=['POST'])
+def add_to_cart(product_id):
+    size = request.form.get('size')
+    qty = int(request.form.get('quantity', 1))
+    side_style = (request.form.get('side_style') or '').strip()
+    variant = ProductVariant.query.filter_by(product_id=product_id, size=size).first()
+    if not variant or variant.stock < qty:
+        flash('ရွေးချယ်ထားသော Size အတွက် Stock မလုံလောက်ပါ။', 'danger')
+        return redirect(url_for('product_detail', id=product_id))
+
+    if 'user_id' in session:
+        existing = CartItem.query.filter_by(
+            user_id=session['user_id'],
+            product_id=product_id,
+            size=size
+        ).first()
+        if existing:
+            existing.quantity += qty
+            existing.added_at = datetime.now()
+        else:
+            db.session.add(CartItem(
+                user_id=session['user_id'],
+                product_id=product_id,
+                size=size,
+                quantity=qty,
+                added_at=datetime.now()
+            ))
+        db.session.commit()
+    else:
+        cart = session.get('cart', [])
+        cart.append({'product_id': product_id, 'size': size, 'side_style': side_style, 'quantity': qty})
+        session['cart'] = cart
+        session.modified = True
+
+    flash('Cart ထဲ ထည့်ပြီးပါပြီ — နောက်ထည် ဆက်ရွေးနိုင်ပါတယ် (သို့မဟုတ် Cart ထဲသွားပြီး ပေါင်းရှင်းနိုင်ပါတယ်)။', 'success')
+
+    next_url = request.form.get('next') or request.referrer
+    if next_url and '/add_to_cart/' not in next_url:
+        return redirect(next_url)
+    return redirect(url_for('index'))
+
+
+@app.route('/cart/remove/<int:index>', methods=['POST'])
+def remove_cart_item(index):
+    if 'user_id' in session:
+        db_items = CartItem.query.filter_by(user_id=session['user_id']).order_by(CartItem.id.asc()).all()
+        if 0 <= index < len(db_items):
+            db.session.delete(db_items[index])
+            db.session.commit()
+            flash('Cart ထဲမှ ပစ္စည်းဖယ်ရှားပြီးပါပြီ။', 'info')
+    else:
+        cart = session.get('cart', [])
+        if 0 <= index < len(cart):
+            cart.pop(index)
+            session['cart'] = cart
+            flash('Cart ထဲမှ ပစ္စည်းဖယ်ရှားပြီးပါပြီ။', 'info')
+    return redirect(url_for('view_cart'))
+
+
+@app.route('/cart')
+def view_cart():
+    if not session.get("entered_site"):
+        return redirect(url_for("home"))
+
+    cart_items = []
+    subtotal = 0
+
+    if 'user_id' in session:
+        db_items = CartItem.query.filter_by(user_id=session['user_id']).order_by(CartItem.id.asc()).all()
+        for ci in db_items:
+            prod = ci.product
+            if prod:
+                unit_price = prod.discount_price if prod.discount_price else prod.price
+                line_total = unit_price * ci.quantity
+                subtotal += line_total
+                cart_items.append({
+                    'product': prod,
+                    'size': ci.size,
+                    'quantity': ci.quantity,
+                    'price': unit_price,
+                    'subtotal': line_total
+                })
+    else:
+        cart = session.get('cart', [])
+        for item in cart:
+            prod = db.session.get(Product, item['product_id'])
+            if prod:
+                unit_price = prod.discount_price if prod.discount_price else prod.price
+                line_total = unit_price * item['quantity']
+                subtotal += line_total
+                cart_items.append({
+                    'product': prod,
+                    'size': item['size'],
+                    'quantity': item['quantity'],
+                    'price': unit_price,
+                    'subtotal': line_total
+                })
+
+    current_user = get_current_user()
+    effective_group = current_user.customer_group if current_user and not current_user.is_admin else 'New'
+    discount_pct, discount_amt, final_total = calculate_order_discount(effective_group, subtotal)
+
+    unit_prices = []
+    for c_item in cart_items:
+        unit_prices.extend([c_item['price']] * c_item['quantity'])
+
+    free_qty, free_amount = calculate_vvip_free_discount(effective_group, unit_prices)
+    final_total = max(0, final_total - free_amount)
+
+    return render_template('cart.html',
+                           cart_items=cart_items,
+                           subtotal=subtotal,
+                           discount_pct=discount_pct,
+                           discount_amt=discount_amt,
+                           free_qty=free_qty,
+                           free_amount=free_amount,
+                           final_total=final_total,
+                           current_user=current_user)
+VALID_REGIONS = {
+    "Yangon", "Mandalay", "Naypyidaw", "Ayeyarwady", "Bago",
+    "Sagaing", "Magway", "Tanintharyi", "Shan", "Mon",
+    "Kayin", "Kachin", "Kayah", "Chin", "Rakhine"
+}
+
+def validate_real_address(region, township, detail_address):
+    region = (region or "").strip()
+    township = (township or "").strip()
+    detail = (detail_address or "").strip()
+
+    # 1. တိုင်း/ပြည်နယ် မှန်မမှန် စစ်ခြင်း
+    if region not in VALID_REGIONS:
+        return False, "ကျေးဇူးပြု၍ စာရင်းထဲမှ တိုင်းဒေသကြီး/ပြည်နယ်ကို ရွေးချယ်ပါ။"
+
+    # 2. မြို့/မြို့နယ် ရွေးထားမထား စစ်ခြင်း
+    if not township:
+        return False, "ကျေးဇူးပြု၍ မြို့/မြို့နယ်ကို ရွေးချယ်ပါ။"
+
+    # 3. လိပ်စာအသေးစိတ် အနည်းဆုံး ၁၀ လုံး ရှိရမည်
+    if len(detail) < 10:
+        return False, "လိပ်စာအသေးစိတ်ကို အနည်းဆုံး စာလုံး ၁၀ လုံး ပြည့်စုံစွာ ထည့်သွင်းပါ။"
+
+    # 4. ဂဏန်းချည်းပဲ မဖြစ်ရ
+    if detail.isdigit():
+        return False, "ဂဏန်းချည်းပဲ မထည့်ဘဲ လမ်းနာမည်နှင့် ရပ်ကွက်ပါ ထည့်သွင်းပါ။"
+
+    # 5. asdf, xxxx, 1111 လို စာလုံးထပ်နေတာမျိုး လက်မခံခြင်း
+    if len(set(detail.lower().replace(" ", ""))) <= 3:
+        return False, "လိပ်စာ မမှန်ကန်ပါ။ တကယ်ရှိသော အိမ်အမှတ်၊ လမ်း၊ ရပ်ကွက်ကို ထည့်သွင်းပါ။"
+
+    return True, f"{detail}, {township}, {region}"
+
+
+@app.route('/checkout', methods=['POST'])
+def checkout():
+    if 'user_id' not in session:
+        flash('ဝယ်ယူရန် Login အရင်ဝင်ပါ။', 'warning')
+        return redirect(url_for('auth'))
+
+    user = db.session.get(User, session['user_id'])
+    db_cart_items = CartItem.query.filter_by(user_id=user.id).order_by(CartItem.id.asc()).all()
+    if not db_cart_items:
+        return redirect(url_for('index'))
+
+    phone = (request.form.get('phone') or '').strip()
+    region = (request.form.get('region') or '').strip()
+    township = (request.form.get('township') or '').strip()
+    raw_address = (request.form.get('shipping_address') or '').strip()
+    payment_method = (request.form.get('payment_method') or 'COD').strip()
+    payment_ref = (request.form.get('payment_ref') or '').strip()
+
+    if not phone:
+        flash('ဖုန်းနံပါတ်ကို ထည့်သွင်းပေးပါ။', 'warning')
+        return redirect(url_for('view_cart'))
+
+    is_valid_addr, addr_result = validate_real_address(region, township, raw_address)
+    if not is_valid_addr:
+        flash(addr_result, 'danger')
+        return redirect(url_for('view_cart'))
+
+    shipping_address = addr_result
+
+    subtotal = 0
+    prepared_items = []
+
+    for ci in db_cart_items:
+        prod = ci.product
+        variant = ProductVariant.query.filter_by(product_id=prod.id, size=ci.size).first() if prod else None
+        if prod and variant and variant.stock >= ci.quantity:
+            unit_price = prod.discount_price if prod.discount_price else prod.price
+            subtotal += unit_price * ci.quantity
+            prepared_items.append((prod, variant, ci.size, ci.quantity, unit_price))
+
+    if not prepared_items:
+        flash('Stock မလုံလောက်သောကြောင့် ဝယ်ယူမှု မအောင်မြင်ပါ။', 'danger')
+        return redirect(url_for('view_cart'))
+
+    unit_prices = []
+    for prod, variant, size, qty, unit_price in prepared_items:
+        unit_prices.extend([unit_price] * qty)
+
+    discount_pct, discount_amt, final_total = calculate_order_discount(user.customer_group, subtotal)
+    free_qty, free_amount = calculate_vvip_free_discount(user.customer_group, unit_prices)
+    final_total = max(0, final_total - free_amount)
+
+    if free_qty > 0:
+        flash(f"VVIP Privilege အရ Free item {free_qty} ထည်အတွက် {free_amount:,} Ks လျှော့ပေးလိုက်ပါသည်။", 'success')
+
+    order = Order(
+        user_id=user.id,
+        phone=phone,
+        shipping_address=shipping_address,
+        payment_method=payment_method,
+        payment_ref=payment_ref,
+        subtotal_amount=subtotal,
+        discount_percent=discount_pct,
+        discount_amount=discount_amt,
+        total_amount=final_total,
+    )
+    db.session.add(order)
+    db.session.flush()
+
+    for prod, variant, size, qty, unit_price in prepared_items:
+        variant.stock -= qty
+        db.session.add(OrderItem(
+            order_id=order.id,
+            product_id=prod.id,
+            size=size,
+            quantity=qty,
+            price=unit_price
+        ))
+
+    db.session.commit()
+    sync_customer_group(user)
+    db.session.commit()
+
+    CartItem.query.filter_by(user_id=user.id).delete()
+    db.session.commit()
+    session['cart'] = []
+    flash(
+        "ဝယ်ယူမှု အောင်မြင်ပါပြီ။ ၃ ရက်အတွင်း ပေးထားသော လိပ်စာသို့ Delivery ဖြင့် ပို့ဆောင်ပေးပါမည်။ "
+        "Delivery ဖိုးကို ပစ္စည်းရောက်မှ ရှင်းပေးပါ။ "
+        "ဝယ်ယူအားပေးမှုအတွက် အထူးကျေးဇူးတင်ပါသည်။ Kaykay Online Shop မှ ကြိုဆိုလျက်ပါ။",
+        "success"
+    )
+    return redirect(url_for('index'))
+
+
+@app.route('/orders')
+def order_history():
+    if 'user_id' not in session:
+        return redirect(url_for('auth'))
+    current_user = get_current_user()
+    orders = Order.query.filter_by(user_id=session['user_id']).order_by(Order.id.desc()).all()
+    return render_template('orders.html', orders=orders, current_user=current_user)
+
+
+def validate_strong_password(password):
+    """
+    Strong password rules:
+    - At least 8 characters
+    - At least 1 uppercase letter (A-Z)
+    - At least 1 lowercase letter (a-z)
+    - At least 1 digit (0-9)
+    - At least 1 special character (!@#$%^&* etc.)
+    """
+    if len(password) < 8:
+        return False, "Password သည် အနည်းဆုံး ၈ လုံး ရှိရပါမည်။"
+    if not re.search(r"[A-Z]", password):
+        return False, "Password တွင် အင်္ဂလိပ်စာလုံးအကြီး (A-Z) အနည်းဆုံး ၁ လုံး ပါရပါမည်။"
+    if not re.search(r"[a-z]", password):
+        return False, "Password တွင် အင်္ဂလိပ်စာလုံးအသေး (a-z) အနည်းဆုံး ၁ လုံး ပါရပါမည်။"
+    if not re.search(r"\d", password):
+        return False, "Password တွင် ဂဏန်း (0-9) အနည်းဆုံး ၁ လုံး ပါရပါမည်။"
+    if not re.search(r"[!@#$%^&*(),.?\":{}|<>_\-+=\[\]\\;/~`]", password):
+        return False, "Password တွင် Special Character (@, #, $, ! စသည်) အနည်းဆုံး ၁ လုံး ပါရပါမည်။"
+    return True, ""
+
+
+# ================= 3. AUTH (LOGIN / REGISTER) =================
+@app.route('/auth', methods=['GET', 'POST'])
+def auth():
+    mode = request.args.get('mode', 'login')
+    if mode not in ['login', 'register']:
+        mode = 'login'
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        email = request.form.get('email')
+        password = request.form.get('password')
+
+        if action == 'register':
+            sub_step = request.form.get('sub_step', 'send_otp')
+
+            if sub_step == 'verify_otp':
+                entered_otp = (request.form.get('otp') or '').strip()
+                pending = session.get('pending_register')
+
+                if not pending:
+                    flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+                if entered_otp != pending.get('otp'):
+                    flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
+                    return render_template(
+                        'login.html',
+                        mode='register',
+                        otp_sent=True,
+                        pending_email=pending.get('email'),
+                        current_user=get_current_user()
+                    )
+
+                if User.query.filter_by(email=pending['email']).first():
+                    session.pop('pending_register', None)
+                    flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
+                    return render_template('login.html', mode='login', current_user=get_current_user())
+
+                user = User(
+                    name=pending['name'],
+                    email=pending['email'],
+                    password=pending['password'],
+                    is_admin=False,
+                    customer_group='New'
+                )
+                db.session.add(user)
+                db.session.commit()
+                session.pop('pending_register', None)
+
+                flash('Register အောင်မြင်ပါသည်။ Login ဝင်နိုင်ပါပြီ။', 'success')
+                return redirect(url_for('auth', mode='login'))
+
+            name = (request.form.get('name') or '').strip()
+            reg_email = (request.form.get('email') or '').strip().lower()
+            reg_password = request.form.get('password') or ''
+
+            if not reg_email.endswith('@gmail.com'):
+                flash('Gmail အကောင့်အစစ် (@gmail.com) ကိုသာ ထည့်သွင်းပါ။', 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+            is_valid, err_msg = validate_strong_password(reg_password)
+            if not is_valid:
+                flash(err_msg, 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+            if User.query.filter_by(email=reg_email).first():
+                flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+            otp_code = f"{random.randint(100000, 999999)}"
+            session['pending_register'] = {
+                'name': name,
+                'email': reg_email,
+                'password': generate_password_hash(reg_password),
+                'otp': otp_code
+            }
+
+            try:
+                send_register_otp_email(reg_email, otp_code)
+            except Exception:
+                session.pop('pending_register', None)
+                flash('OTP ပို့မရပါ။ Gmail လိပ်စာ မှန်ကန်မှုရှိမရှိ စစ်ဆေးပါ။', 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+            flash(f'{reg_email} သို့ OTP ပို့ပြီးပါပြီ။ Gmail ထဲရှိ OTP ကို ထည့်သွင်းပါ။', 'info')
+            return render_template(
+                'login.html',
+                mode='register',
+                otp_sent=True,
+                pending_email=reg_email,
+                current_user=get_current_user()
+            )
+
+        elif action == 'login':
+            selected_role = request.form.get('role', 'user')
+            user = User.query.filter_by(email=email).first()
+
+            password_ok = False
+            if user and password:
+                if user.password.startswith(('pbkdf2:', 'scrypt:')):
+                    password_ok = check_password_hash(user.password, password)
+                else:
+                    password_ok = (user.password == password)
+
+            if not user or not password_ok:
+                flash('Email သို့မဟုတ် Password မှားယွင်းနေပါသည်။', 'danger')
+                return render_template('login.html', mode='login', current_user=get_current_user())
+
+            if selected_role == 'admin' and not user.is_admin:
+                flash('ဤအကောင့်သည် Admin အကောင့် မဟုတ်ပါ။ User Login ကို ရွေးချယ်ပါ။', 'danger')
+                return render_template('login.html', mode='login', current_user=get_current_user())
+
+            if selected_role == 'user' and user.is_admin:
+                flash('ဤအကောင့်သည် Admin အကောင့် ဖြစ်ပါသည်။ Admin Login ကို ရွေးချယ်ပါ။', 'warning')
+                return render_template('login.html', mode='login', current_user=get_current_user())
+
+            session['user_id'] = user.id
+            session['is_admin'] = user.is_admin
+            if not user.is_admin:
+                sync_customer_group(user)
+                db.session.commit()
+                return redirect(url_for('index'))
+            return redirect(url_for('admin_dashboard'))
+
+    return render_template('login.html', mode=mode, current_user=get_current_user())
+
+
+def send_abandoned_cart_email(to_email, customer_name, item_names):
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = f"Kay Kay Online Shopping <{ADMIN_EMAIL}>"
+        msg['To'] = to_email
+        msg['Subject'] = "ဈေးဝယ်ဖို့ မေ့နေပြီလား?"
+
+        body = (
+            f"မင်္ဂလာပါ {customer_name}၊\n\n"
+            "Kay Kay online shopping Myanmar traditional dress fashion ဆိုင်ကပါ "
+            "မင်းဝယ်ဖို့လုပ်ထားပြီ မေ့နေတဲ့ dressတွေရှိနေတယ်လေ\n\n"
+            f"သင်ရွေးချယ်ထားသော ပစ္စည်းများ: {', '.join(item_names)}\n"
+            "အခုပဲ Website သို့ ပြန်ဝင်ပြီး အော်ဒါတင်နိုင်ပါပြီရှင်။"
+        )
+        msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
+        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
+        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"[INFO] Abandoned cart email sent to {to_email}")
+    except Exception as e:
+        print(f"[ERROR] Failed to send email to {to_email}: {e}")
+
+
+def send_register_otp_email(to_email, otp_code):
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = f"Kay Kay Online Shopping <{ADMIN_EMAIL}>"
+        msg['To'] = to_email
+        msg['Subject'] = "Kay Kay Online Shopping - Account Verification OTP"
+
+        body = (
+            f"မင်္ဂလာပါ\n\n"
+            f"Customer အကောင့် Register လုပ်ရန် OTP ကုဒ်မှာ:\n"
+            f"OTP: {otp_code}\n\n"
+            f"ဤကုဒ်ကို ၅ မိနစ်အတွင်း ပြန်ထည့်သွင်းပေးပါ။"
+        )
+        msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
+        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
+        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"[INFO] Register OTP email sent to {to_email}")
+    except Exception as e:
+        print(f"[ERROR] Failed to send OTP email to {to_email}: {e}")
+        raise
+
+
+def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
+    def check_and_send():
+        with app.app_context():
+            recent_order = Order.query.filter(
+                Order.user_id == user_id,
+                Order.created_at >= logout_time
+            ).first()
+            if not recent_order:
+                send_abandoned_cart_email(to_email, customer_name, item_names)
+
+    timer = threading.Timer(300, check_and_send)
+    timer.daemon = True
+    timer.start()
+
+
+@app.route('/logout')
+def logout():
+    user_id = session.get('user_id')
+    is_admin = session.get('is_admin')
+
+    if user_id and not is_admin:
+        db_cart_items = CartItem.query.filter_by(user_id=user_id).all()
+        if db_cart_items:
+            user = db.session.get(User, user_id)
+            if user and user.email:
+                item_names = [
+                    ci.product.name if ci.product else 'Myanmar Traditional Dress'
+                    for ci in db_cart_items
+                ]
+                schedule_cart_reminder(
+                    user_id=user.id,
+                    to_email=user.email,
+                    customer_name=user.name,
+                    item_names=item_names,
+                    logout_time=datetime.now()
+                )
+
+    session.pop('user_id', None)
+    session.pop('is_admin', None)
+    session.pop('role', None)
+    session.pop('cart', None)
+    flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
+    return redirect(url_for('home'))
+
+
+# ================= 4. ADMIN SIDE FLOW =================
+@app.route("/admin/login", methods=["GET", "POST"])
+def admin_login():
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip()
+        password = request.form.get("password") or ""
+
+        user = User.query.filter_by(email=email).first()
+        is_admin = bool(user) and (
+            getattr(user, "role", "") == "admin"
+            or getattr(user, "is_admin", False) is True
+        )
+
+        if user and is_admin and user.password == password:
+            session["user_id"] = user.id
+            session["is_admin"] = True
+            flash("Admin အကောင့်ဖြင့် ဝင်ရောက်ပြီးပါပြီ။", "success")
+            return redirect("/admin")
+
+        flash("Admin Email သို့မဟုတ် Password မှားယွင်းနေပါသည်။", "danger")
+
+    return render_template("admin_login.html")
+
+
+@app.route('/admin')
+def admin_dashboard():
+    if not session.get('is_admin'):
+        return redirect(url_for('auth'))
+
+    customers = User.query.filter_by(is_admin=False).all()
+    for c in customers:
+        sync_customer_group(c)
+    db.session.commit()
+
+    total_customers = len(customers)
+    vvip_count = sum(1 for c in customers if c.customer_group == 'VVIP')
+    vip_count = sum(1 for c in customers if c.customer_group == 'VIP')
+    normal_count = sum(1 for c in customers if c.customer_group == 'Normal')
+    new_count = sum(1 for c in customers if c.customer_group == 'New')
+
+    total_products = Product.query.count()
+    total_orders = Order.query.count()
+    total_sales = sum(o.total_amount or 0 for o in Order.query.filter(Order.status != 'Cancelled').all())
+
+    categories = Category.query.all()
+    products = Product.query.all()
+    orders = Order.query.order_by(Order.id.desc()).all()
+
+    # ================= VIEW REPORT & ANALYTICS SUMMARY =================
+    valid_orders = [o for o in orders if o.status != 'Cancelled']
+    total_revenue = sum(o.total_amount or 0 for o in valid_orders)
+    total_discount_given = sum(o.discount_amount or 0 for o in valid_orders)
+    total_orders_count = len(valid_orders)
+
+    group_stats = {}
+    for g in ['VVIP', 'VIP', 'Normal', 'New']:
+        g_users = [c for c in customers if c.customer_group == g]
+        g_spent = sum(c.total_spent for c in g_users)
+        group_stats[g] = {
+            'count': len(g_users),
+            'total_spent': g_spent,
+            'avg_spent': int(g_spent / len(g_users)) if g_users else 0
+        }
+
+    low_stock_items = []
+    for p in products:
+        low_vars = [v for v in p.variants if (v.stock or 0) <= 5]
+        if low_vars:
+            low_stock_items.append({
+                'id': p.id,
+                'name': p.name,
+                'image': p.image,
+                'color': p.color or '',
+                'fabric': p.fabric or '',
+                'category': p.category.name if p.category else '-',
+                'low_sizes': ', '.join(f"{v.size} ({v.stock})" for v in low_vars),
+                'low_size_list': [{'size': v.size, 'stock': v.stock or 0} for v in low_vars]
+            })
+
+    _, customer_segments = get_recommendations_and_segments(db, User, Order, OrderItem, Product)
+
+    # ================= DAILY SALES & CUSTOMER PURCHASE DATES =================
+    today_obj = date.today()
+    today_str = today_obj.strftime('%Y-%m-%d')
+
+    all_active_orders = Order.query.filter(Order.status != 'Cancelled').all()
+
+    def _get_order_dt(o):
+        for attr in ('created_at', 'order_date', 'date_created', 'timestamp'):
+            val = getattr(o, attr, None)
+            if isinstance(val, datetime):
+                return val
+            if isinstance(val, date):
+                return datetime(val.year, val.month, val.day)
+        return None
+
+    daily_sales_today = 0
+    daily_sales_map = {}
+    customer_last_purchase = {}
+
+    for o in all_active_orders:
+        dt = _get_order_dt(o)
+        amt = o.total_amount or 0
+        if dt:
+            d_key = dt.strftime('%Y-%m-%d')
+            daily_sales_map[d_key] = daily_sales_map.get(d_key, 0) + amt
+            if dt.date() == today_obj:
+                daily_sales_today += amt
+
+            uid = getattr(o, 'user_id', None)
+            if uid is not None:
+                prev_dt = customer_last_purchase.get(uid)
+                if prev_dt is None or dt > prev_dt:
+                    customer_last_purchase[uid] = dt
+
+    daily_sales_history = [
+        {'date': k, 'total': v}
+        for k, v in sorted(daily_sales_map.items(), reverse=True)
+    ][:10]
+
+    customer_visit_dates = []
+    for u in User.query.filter_by(is_admin=False).all():
+        last_dt = customer_last_purchase.get(u.id)
+        u_orders = [o for o in all_active_orders if getattr(o, 'user_id', None) == u.id]
+        customer_visit_dates.append({
+            'user_id': u.id,
+            'name': getattr(u, 'name', None) or getattr(u, 'email', f'User #{u.id}'),
+            'group': getattr(u, 'customer_group', 'New') or 'New',
+            'order_count': len(u_orders),
+            'last_purchase_date': last_dt.strftime('%Y-%m-%d %I:%M %p') if last_dt else 'ဝယ်ယူမှု မရှိသေးပါ'
+        })
+
+    return render_template(
+        'admin.html',
+        customers=customers,
+        total_customers=total_customers,
+        vvip_count=vvip_count,
+        vip_count=vip_count,
+        normal_count=normal_count,
+        new_count=new_count,
+        total_products=total_products,
+        total_orders=total_orders,
+        total_sales=total_sales,
+        categories=categories,
+        products=products,
+        orders=orders,
+        customer_segments=customer_segments,
+        total_revenue=total_revenue,
+        total_discount_given=total_discount_given,
+        total_orders_count=total_orders_count,
+        group_stats=group_stats,
+        low_stock_items=low_stock_items,
+        daily_sales_today=daily_sales_today,
+        daily_sales_history=daily_sales_history,
+        customer_visit_dates=customer_visit_dates,
+        today_str=today_str
+    )
+
+
+@app.route('/admin/customer_group/<int:user_id>', methods=['POST'])
+def update_customer_group_manual(user_id):
+    if session.get('is_admin'):
+        user = User.query.get_or_404(user_id)
+        new_group = request.form.get('customer_group')
+        if new_group in ['VVIP', 'VIP', 'Normal', 'New']:
+            user.customer_group = new_group
+            db.session.commit()
+            flash(f"{user.name} ကို {new_group} Group အဖြစ် ပြောင်းလဲသတ်မှတ်ပြီးပါပြီ။", 'success')
+    return redirect(url_for('admin_dashboard'))
+
+
+@app.route('/admin/product/delete/<int:product_id>', methods=['GET', 'POST'])
+def delete_product(product_id):
+    if not session.get('is_admin'):
+        return redirect(url_for('auth'))
+
+    product = Product.query.get_or_404(product_id)
+    db.session.delete(product)
+    db.session.commit()
+    flash('Product ကို ဖျက်ပြီးပါပြီ။', 'warning')
+    return redirect(url_for('admin_dashboard') + '#stock-section')
+
+
+@app.route('/admin/category', methods=['POST'])
+def add_category():
+    if session.get('is_admin'):
+        name = request.form.get('name')
+        if name and not Category.query.filter_by(name=name).first():
+            db.session.add(Category(name=name))
+            db.session.commit()
+            flash('Category ထည့်သွင်းပြီးပါပြီ။', 'success')
+    return redirect(url_for('admin_dashboard') + '#stock-section')
+
+
+@app.route('/admin/category/delete/<int:cat_id>', methods=['POST'])
+def delete_category(cat_id):
+    if session.get('is_admin'):
+        cat = db.session.get(Category, cat_id)
+        if cat:
+            db.session.delete(cat)
+            db.session.commit()
+            flash('Category ဖျက်ပြီးပါပြီ။', 'warning')
+    return redirect(url_for('admin_dashboard') + '#stock-section')
+
+
+@app.route('/admin/product', methods=['POST'])
+def add_product():
+    if not session.get('is_admin'):
+        return redirect(url_for('auth'))
+
+    side_cover = (request.form.get('side_cover') or '').strip()
+    desc = (request.form.get('description') or '').strip()
+    if side_cover:
+        cover_note = f"ဘယ်ဖုံး/ညာဖုံး: {side_cover}"
+        desc = f"{cover_note} | {desc}" if desc else cover_note
+
+    file = request.files.get('image')
+    filename = 'default.jpg'
+    if file and file.filename:
+        ext = os.path.splitext(secure_filename(file.filename))[1] or '.jpg'
+        filename = f"{uuid.uuid4().hex}{ext}"
+        file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
+
+    discount = request.form.get('discount_price')
+    prod = Product(
+        name=request.form.get('name'),
+        category_id=request.form.get('category_id'),
+        fabric=request.form.get('fabric'),
+        color=request.form.get('color'),
+        pattern=request.form.get('pattern'),
+        occasion=request.form.get('occasion'),
+        side_style=side_cover or None,
+        price=int(request.form.get('price')),
+        discount_price=int(discount) if discount else None,
+        description=desc,
+        image=filename,
+        is_hot=bool(request.form.get('is_hot')),
+        target_group=request.form.get('target_group', 'All')
+    )
+    db.session.add(prod)
+    db.session.flush()
+
+    for size in ['S', 'M', 'L', 'XL']:
+        stock = int(request.form.get(f'stock_{size}', 0))
+        db.session.add(ProductVariant(product_id=prod.id, size=size, stock=stock))
+
+    db.session.commit()
+    flash('Product အသစ်ထည့်သွင်းပြီးပါပြီ။', 'success')
+    return redirect(url_for('admin_dashboard') + '#add-product')
+
+
+@app.route('/admin/product/edit/<int:prod_id>', methods=['GET', 'POST'])
+def edit_product(prod_id):
+    if not session.get('is_admin'):
+        return redirect(url_for('auth'))
+
+    prod = Product.query.get_or_404(prod_id)
+
+    if request.method == 'POST':
+        prod.name = request.form.get('name')
+        prod.category_id = request.form.get('category_id')
+        prod.price = int(request.form.get('price'))
+        discount = request.form.get('discount_price')
+        prod.discount_price = int(discount) if discount else None
+        prod.fabric = request.form.get('fabric')
+        prod.color = request.form.get('color')
+        prod.pattern = request.form.get('pattern')
+        prod.occasion = request.form.get('occasion')
+        prod.description = request.form.get('description')
+        prod.side_style = (request.form.get('side_style') or '').strip()
+        prod.target_group = request.form.get('target_group', 'All')
+        prod.is_hot = bool(request.form.get('is_hot'))
+
+        file = request.files.get('image')
+        if file and file.filename:
+            ext = os.path.splitext(secure_filename(file.filename))[1] or '.jpg'
+            filename = f"{uuid.uuid4().hex}{ext}"
+            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
+            prod.image = filename
+
+        db.session.commit()
+        flash('Product အချက်အလက် ပြင်ဆင်ပြီးပါပြီ။', 'success')
+        return redirect(url_for('admin_dashboard') + '#stock-section')
+
+    categories = Category.query.all()
+    return render_template('edit_product.html',
+                           product=prod,
+                           categories=categories,
+                           current_user=get_current_user())
+
+
+@app.route('/admin/stock/update/<int:variant_id>', methods=['POST'])
+def update_stock(variant_id):
+    if session.get('is_admin'):
+        variant = ProductVariant.query.get_or_404(variant_id)
+        variant.stock = int(request.form.get('stock', 0))
+        db.session.commit()
+        flash(f"{variant.product.name} ({variant.size}) Stock ပြင်ဆင်ပြီးပါပြီ။", 'success')
+    return redirect(url_for('admin_dashboard') + '#stock-section')
+
+
+@app.route('/admin/order_status/<int:order_id>', methods=['POST'])
+def order_status(order_id):
+    if not session.get('is_admin'):
+        return redirect(url_for('auth'))
+
+    order = Order.query.get_or_404(order_id)
+    new_status = request.form.get('status')
+    if new_status in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled']:
+        order.status = new_status
+        db.session.commit()
+        flash(f'Order #{order.id} status ကို {new_status} သို့ ပြောင်းလဲပြီးပါပြီ။', 'success')
+
+    return redirect(url_for('admin_dashboard') + '#order-section')
+
+
+if __name__ == '__main__':
+    with app.app_context():
+        db.create_all()
+    app.run(debug=True)

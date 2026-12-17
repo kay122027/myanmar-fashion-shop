@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="boutique-card p-4 shadow-sm">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="fw-bold mb-0">Edit Product: {{ product.name }}</h4>
+                <a href="/admin" class="btn btn-sm btn-outline-dark">Back to Admin</a>
+            </div>
+
+            <form action="/admin/product/edit/{{ product.id }}" method="POST" enctype="multipart/form-data" class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Product Name</label>
+                    <input type="text" name="name" value="{{ product.name }}" class="form-control" required>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Category</label>
+                    <select name="category_id" class="form-select">
+                        {% for c in categories %}
+                            <option value="{{ c.id }}" {% if product.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Price (Ks)</label>
+                    <input type="number" name="price" value="{{ product.price }}" class="form-control" required>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Discount Price (Optional)</label>
+                    <input type="number" name="discount_price" value="{{ product.discount_price or '' }}" class="form-control">
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold">Target Group</label>
+                    <select name="target_group" class="form-select">
+                        {% for g in ['All','VVIP', 'VIP', 'Normal', 'New'] %}
+                            <option value="{{ g }}" {% if product.target_group == g %}selected{% endif %}>{{ g }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Fabric Type</label>
+                    <input type="text" name="fabric" value="{{ product.fabric or '' }}" class="form-control">
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Color</label>
+                    <input type="text" name="color" value="{{ product.color or '' }}" class="form-control">
+                </div>
+
+                
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Pattern</label>
+                    <input type="text" name="pattern" value="{{ product.pattern or '' }}" class="form-control">
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">Occasion</label>
+                    <input type="text" name="occasion" value="{{ product.occasion or '' }}" class="form-control">
+                </div>
+                
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold">ဘယ်ဖုံး / ညာဖုံး</label>
+                    <input type="text" name="side_style" value="{{ product.side_style or '' }}" class="form-control" placeholder="ဥပမာ - ဘယ်ဖုံး၊ ညာဖုံး">
+                </div>
+
+                <div class="col-md-12">
+                    <label class="form-label small fw-semibold">Description</label>
+                    <input type="text" name="description" value="{{ product.description or '' }}" class="form-control">
+                </div>
+
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold">New Image (Optional)</label>
+                    <input type="file" name="image" class="form-control">
+                </div>
+
+                <div class="col-md-4 d-flex align-items-end">
+                    <label class="form-check-label">
+                        <input type="checkbox" name="is_hot" class="form-check-input" {% if product.is_hot %}checked{% endif %}>
+                        Hot / Popular Item
+                    </label>
+                </div>
+
+                <div class="col-12 mt-4 d-flex gap-2">
+                    <button type="submit" class="btn btn-gold px-4 py-2 fw-semibold">Save Changes</button>
+                    <a href="/admin" class="btn btn-outline-secondary px-4 py-2">Cancel</a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

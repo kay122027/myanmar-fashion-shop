@@ -1,0 +1,6 @@
+flask
+flask-sqlalchemy
+werkzeug
+gunicorn
+qrcode
+pillow

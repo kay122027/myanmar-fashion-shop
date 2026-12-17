@@ -1,0 +1,744 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+    .modern-tab-shell {
+        background: #f4f5f7;
+        padding: 6px;
+        border-radius: 14px;
+        border: 1px solid rgba(0, 0, 0, 0.06);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .modern-tab-btn {
+        border: 0;
+        background: transparent;
+        color: #4b5563;
+        font-weight: 600;
+        font-size: 0.9rem;
+        padding: 10px 16px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+
+    .modern-tab-btn:hover {
+        color: #111827;
+        background: rgba(255, 255, 255, 0.65);
+    }
+
+    .modern-tab-btn.active {
+        background: #ffffff;
+        color: #111827;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    .modern-tab-pill-count {
+        font-size: 0.75rem;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: #e5e7eb;
+        color: #374151;
+        font-weight: 700;
+    }
+
+    .modern-tab-btn.active .modern-tab-pill-count {
+        background: #111827;
+        color: #ffffff;
+    }
+
+    .admin-tab-pane {
+        animation: tabFadeIn 0.22s ease;
+    }
+
+    @keyframes tabFadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(4px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+</style>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h3 class="section-title mb-0">Admin Management Dashboard</h3>
+    <span class="badge rounded-pill bg-dark px-3 py-2">Modern Tab View</span>
+</div>
+
+<!-- Top Summary Stats (Always Visible) -->
+<div class="row g-3 text-center mb-4">
+    <div class="col-6 col-md-3">
+        <div class="boutique-card p-3 shadow-sm h-100">
+            <small class="text-muted">Total Customers</small>
+            <h4 class="fw-bold mt-1 mb-0">{{ total_customers }}</h4>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="boutique-card p-3 shadow-sm h-100">
+            <small class="text-muted">Total Products</small>
+            <h4 class="fw-bold mt-1 mb-0">{{ total_products }}</h4>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="boutique-card p-3 shadow-sm h-100">
+            <small class="text-muted">Total Orders</small>
+            <h4 class="fw-bold mt-1 mb-0">{{ total_orders }}</h4>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="boutique-card p-3 shadow-sm h-100">
+            <small class="text-muted">Total Sales</small>
+            <h4 class="fw-bold text-danger mt-1 mb-0">{{ "{:,}".format(total_sales or 0) }} Ks</h4>
+        </div>
+    </div>
+</div>
+
+<!-- Modern Segmented Tab Bar -->
+<div class="mb-4">
+    <div class="modern-tab-shell" id="adminTabBar" role="tablist">
+        <button type="button" class="modern-tab-btn admin-tab-btn active" data-tab="tab-overview">
+            <span>Overview & Reports</span>
+        </button>
+        <button type="button" class="modern-tab-btn admin-tab-btn" data-tab="tab-customers">
+            <span>Customers & Groups</span>
+            <span class="modern-tab-pill-count">{{ total_customers }}</span>
+        </button>
+        <button type="button" class="modern-tab-btn admin-tab-btn" data-tab="tab-orders">
+            <span>Orders</span>
+            <span class="modern-tab-pill-count">{{ orders|length }}</span>
+        </button>
+        <button type="button" class="modern-tab-btn admin-tab-btn" data-tab="tab-add-product">
+            <span>+ Add Product</span>
+        </button>
+        <button type="button" class="modern-tab-btn admin-tab-btn" data-tab="tab-stock">
+            <span>Products & Stock</span>
+            <span class="modern-tab-pill-count">{{ total_products }}</span>
+        </button>
+    </div>
+</div>
+
+<!-- ================= TAB 1: OVERVIEW & REPORTS ================= -->
+<div id="tab-overview" class="admin-tab-pane">
+    {% if daily_sales_today is defined %}
+    <div class="row g-3 mb-4">
+        <div class="col-md-5">
+            <div class="boutique-card p-4 shadow-sm h-100">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold mb-0">တစ်နေ့ရောင်းငွေ (Daily Sales)</h6>
+                    <span class="badge bg-dark">{{ today_str if today_str is defined else 'Today' }}</span>
+                </div>
+                <div class="p-3 rounded-3 border bg-light mb-3">
+                    <div class="text-muted small">ယနေ့ ရောင်းရငွေ</div>
+                    <div class="fs-4 fw-bold text-success">{{ "{:,}".format(daily_sales_today or 0) }} Ks</div>
+                </div>
+
+                {% if daily_sales_history %}
+                <div class="small fw-semibold mb-2">ရက်စွဲအလိုက် ရောင်းငွေမှတ်တမ်း</div>
+                <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+                    <table class="table table-sm table-bordered mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date</th>
+                                <th class="text-end">ရောင်းငွေ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in daily_sales_history %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td class="text-end fw-semibold">{{ "{:,}".format(row.total) }} Ks</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted small mb-0">ရောင်းချမှု မှတ်တမ်း မရှိသေးပါ။</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="col-md-7">
+            <div class="boutique-card p-4 shadow-sm h-100">
+                <h6 class="fw-bold mb-3">Customer လာဝယ်သည့် ရက်စွဲများ (Purchase Dates)</h6>
+                {% if customer_visit_dates %}
+                <div class="table-responsive" style="max-height: 295px; overflow-y: auto;">
+                    <table class="table table-sm table-hover table-bordered mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Customer</th>
+                                <th>Group</th>
+                                <th class="text-center">Orders</th>
+                                <th>နောက်ဆုံး လာဝယ်သည့် Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for c in customer_visit_dates %}
+                            <tr>
+                                <td><b>{{ c.name }}</b></td>
+                                <td><span class="badge bg-info text-dark">{{ c.group }}</span></td>
+                                <td class="text-center">{{ c.order_count }}</td>
+                                <td>{{ c.last_purchase_date }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted small mb-0">Customer မှတ်တမ်း မရှိသေးပါ။</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="boutique-card p-4 mb-4 shadow-sm">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold mb-0">View Reports & Analytics</h5>
+                <small class="text-muted">Sales Summary, Customer Clustering (Monetary) နှင့် Stock အစီရင်ခံစာ</small>
+            </div>
+            <span class="badge bg-dark">Live Report</span>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-light">
+                    <small class="text-muted d-block">Total Revenue</small>
+                    <h4 class="fw-bold text-success mb-0">{{ "{:,}".format(total_revenue or 0) }} Ks</h4>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-light">
+                    <small class="text-muted d-block">Number of successful orders</small>
+                    <h4 class="fw-bold text-dark mb-0">{{ total_orders_count or 0 }} Orders</h4>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="p-3 rounded-3 border bg-light">
+                    <small class="text-muted d-block">Total discount given</small>
+                    <h4 class="fw-bold text-danger mb-0">-{{ "{:,}".format(total_discount_given or 0) }} Ks</h4>
+                </div>
+            </div>
+        </div>
+
+        <h6 class="fw-bold mb-2">Customer Group / Clustering Report</h6>
+        <div class="table-responsive mb-4">
+            <table class="table table-bordered align-middle small mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Customer Group</th>
+                        <th>Customer quantity</th>
+                        <th>Total expenditure(Monetary)</th>
+                        <th>Average expenditure</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for g_name in ['VVIP','VIP', 'Normal', 'New'] %}
+                    {% set st = group_stats.get(g_name, {'count': 0, 'total_spent': 0, 'avg_spent': 0}) if group_stats else {'count': 0, 'total_spent': 0, 'avg_spent': 0} %}
+                    <tr>
+                        <td><b>{{ g_name }}</b></td>
+                        <td>{{ st.count }} ဦး</td>
+                        <td>{{ "{:,}".format(st.total_spent or 0) }} Ks</td>
+                        <td>{{ "{:,}".format(st.avg_spent or 0) }} Ks</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <h6 class="fw-bold mb-2">Low Stock Alert Report (လက်ကျန် ၅ ထည်နှင့်အောက်)</h6>
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle small mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 70px;">ပုံ</th>
+                        <th>ဝတ်စုံအသေးစိတ် (Name / Color / Fabric)</th>
+                        <th>Category</th>
+                        <th>လက်ကျန်နည်းနေသော Size များ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in low_stock_items %}
+                    <tr>
+                        <td class="text-center">
+                            {% if item.image %}
+                                <img src="{{ url_for('static', filename='uploads/' ~ item.image) }}"
+                                     alt="{{ item.name }}"
+                                     class="rounded border bg-white"
+                                     style="width: 52px; height: 52px; object-fit: cover;"
+                                     onerror="this.onerror=null; this.src='/static/uploads/default.jpg';">
+                            {% else %}
+                                <img src="/static/uploads/default.jpg"
+                                     alt="{{ item.name }}"
+                                     class="rounded border bg-white"
+                                     style="width: 52px; height: 52px; object-fit: cover;">
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="fw-bold text-dark">
+                                {{ item.name }}
+                                {% if item.id is defined %}
+                                    <span class="text-muted fw-normal small">(#{{ item.id }})</span>
+                                {% endif %}
+                            </div>
+                            <div class="text-muted small mt-1">
+                                {% if item.color is defined and item.color %}
+                                    <span class="badge bg-light text-dark border me-1">Color: {{ item.color }}</span>
+                                {% endif %}
+                                {% if item.fabric is defined and item.fabric %}
+                                    <span class="badge bg-light text-dark border">Fabric: {{ item.fabric }}</span>
+                                {% endif %}
+                                {% if (not item.color) and (not item.fabric) %}-{% endif %}
+                            </div>
+                        </td>
+                        <td>{{ item.category }}</td>
+                        <td>
+                            {% if item.low_size_list is defined and item.low_size_list %}
+                                <div class="d-flex flex-wrap gap-1">
+                                    {% for sz in item.low_size_list %}
+                                        <span class="badge {% if sz.stock == 0 %}bg-danger{% else %}bg-warning text-dark{% endif %} px-2 py-1">
+                                            {{ sz.size }}: {{ sz.stock }} ထည်
+                                        </span>
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                <span class="text-danger fw-semibold">{{ item.low_sizes }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="4" class="text-center text-muted">လက်ရှိ လက်ကျန်နည်းနေသော Product မရှိပါ။</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ================= TAB 2: CUSTOMERS & GROUPS ================= -->
+<div id="tab-customers" class="admin-tab-pane d-none">
+    <div class="boutique-card p-4 mb-4 shadow-sm">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h5 class="fw-bold mb-0">Customer Group Management (VVIP/VIP / Normal / New)</h5>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-warning text-dark p-2">VVIP: {{ vvip_count }}</span>
+                <span class="badge bg-warning text-dark p-2">VIP: {{ vip_count }}</span>
+                <span class="badge bg-primary p-2">Normal: {{ normal_count }}</span>
+                <span class="badge bg-secondary p-2">New: {{ new_count }}</span>
+            </div>
+        </div>
+        <small class="text-muted d-block mb-3">
+            Rule: VVIP (> 4,000,000 Ks ) • VIP (> 2,000,000 Ks ) • Normal (≥ 1,000,000 Ks) • New (< 1,000,000 Ks)
+        </small>
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Customer</th>
+                        <th>Email</th>
+                        <th>Orders</th>
+                        <th>Total Spent</th>
+                        <th>Current Group</th>
+                        {% if customer_segments %}<th>RFM Segment</th>{% endif %}
+                        <th>Manual Override</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for c in customers %}
+                    <tr>
+                        <td><b>{{ c.name }}</b></td>
+                        <td>{{ c.email }}</td>
+                        <td>{{ c.order_count }} ကြိမ်</td>
+                        <td><b>{{ "{:,}".format(c.total_spent or 0) }} Ks</b></td>
+                        <td>
+                            <span class="badge {% if c.customer_group in ['VIP', 'VVIP'] %}bg-warning text-dark{% elif c.customer_group == 'Normal' %}bg-primary{% else %}bg-secondary{% endif %}">
+                                {{ c.customer_group }}
+                            </span>
+                        </td>
+                        {% if customer_segments %}
+                        <td>
+                            <span class="badge bg-light text-dark border">
+                                {{ customer_segments.get(c.name, '-') }}
+                            </span>
+                        </td>
+                        {% endif %}
+                        <td>
+                            <form action="/admin/customer_group/{{ c.id }}" method="POST" class="d-flex gap-1">
+                                <select name="customer_group" class="form-select form-select-sm" style="width:110px;">
+                                    <option value="New" {% if c.customer_group == 'New' %}selected{% endif %}>New</option>
+                                    <option value="Normal" {% if c.customer_group == 'Normal' %}selected{% endif %}>Normal</option>
+                                    <option value="VIP" {% if c.customer_group == 'VIP' %}selected{% endif %}>VIP</option>
+                                    <option value="VVIP" {% if c.customer_group == 'VVIP' %}selected{% endif %}>VVIP</option>
+                                </select>
+                                <button class="btn btn-sm btn-outline-dark">Save</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="text-center text-muted">Customer အကောင့် မရှိသေးပါ။</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ================= TAB 3: ORDERS ================= -->
+<div id="tab-orders" class="admin-tab-pane d-none">
+    <div id="order-section"></div>
+    <div class="boutique-card p-4 shadow-sm" id="order-management">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <h5 class="fw-bold mb-0">Order Management</h5>
+            <span class="badge bg-secondary" id="orderCountBadge">{{ orders|length }} Orders</span>
+        </div>
+
+        <div class="row g-2 mb-3">
+            <div class="col-md-7">
+                <div class="d-flex flex-wrap gap-1" id="orderStatusFilters">
+                    <button type="button" class="btn btn-sm btn-dark active order-filter-btn" data-status="All">All</button>
+                    {% for s in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] %}
+                        <button type="button" class="btn btn-sm btn-outline-dark order-filter-btn" data-status="{{ s }}">{{ s }}</button>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="col-md-5">
+                <input type="text" id="orderSearchInput" class="form-control form-control-sm" placeholder="Order ID (#8) သို့မဟုတ် Customer အမည်ဖြင့် ရှာရန်...">
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle small" id="ordersTable">
+                <thead class="table-light">
+                    <tr>
+                        <th>Order ID</th>
+                        <th>Customer</th>
+                        <th>Phone/ Address</th>
+                        <th>Items</th>
+                        <th>Discount</th>
+                        <th>Total</th>
+                        <th>Payment /Ref</th>
+                        <th>Status</th>
+                        <th>Quick & Status Action</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for o in orders %}
+                    <tr class="order-row" data-status="{{ o.status }}" data-search="#{{ o.id }} {{ o.id }} {{ o.user.name if o.user else 'User' }} {{ o.status }}">
+                        <td><b>#{{ o.id }}</b></td>
+                        <td>{{ o.user.name if o.user else 'User' }}</td>
+                        <td>
+                            <div class="small fw-semibold">{{ o.phone or '-' }}</div>
+                            <div class="small text-muted" style="max-width: 220px; white-space: normal;">{{ o.shipping_address or '-' }}</div>
+                        </td>
+                        <td>
+                            {% for item in o.items %}
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                {% if item.product and item.product.image %}
+                                    <img src="{{ url_for('static', filename='uploads/' ~ item.product.image) }}"
+                                         alt="{{ item.product.name }}"
+                                         class="rounded border bg-white"
+                                         style="width: 42px; height: 42px; object-fit: cover; flex-shrink: 0;"
+                                         onerror="this.onerror=null; this.src='/static/uploads/default.jpg';">
+                                {% else %}
+                                    <img src="/static/uploads/default.jpg"
+                                         alt="Item"
+                                         class="rounded border bg-white"
+                                         style="width: 42px; height: 42px; object-fit: cover; flex-shrink: 0;">
+                                {% endif %}
+                                <span>• {{ item.product.name if item.product else 'Item' }} ({{ item.size }}) x {{ item.quantity }}</span>
+                            </div>
+                            {% endfor %}
+                        </td>
+                        <td>{{ o.discount_percent }}% (-{{ "{:,}".format(o.discount_amount or 0) }} Ks)</td>
+                        <td><b>{{ "{:,}".format(o.total_amount or 0) }} Ks</b></td>
+                        <td>
+                            <span class="badge bg-light text-dark border">{{ o.payment_method or 'COD' }}</span>
+                            {% if o.payment_ref %}
+                                <div class="small text-muted mt-1" style="word-break: break-all;">Ref: {{ o.payment_ref }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge
+                                {% if o.status == 'Delivered' %}bg-success
+                                {% elif o.status == 'Cancelled' %}bg-danger
+                                {% elif o.status == 'Shipped' %}bg-primary
+                                {% elif o.status == 'Confirmed' %}bg-info text-dark
+                                {% else %}bg-warning text-dark{% endif %}">
+                                {{ o.status }}
+                            </span>
+                        </td>
+                        <td style="min-width: 220px;">
+                            <div class="d-flex flex-wrap gap-1 mb-1">
+                                {% if o.status == 'Pending' %}
+                                    <form action="/admin/order_status/{{ o.id }}" method="POST" class="d-inline">
+                                        <input type="hidden" name="status" value="Confirmed">
+                                        <button type="submit" class="btn btn-sm btn-success py-0 px-2">Confirm</button>
+                                    </form>
+                                {% endif %}
+                                {% if o.status in ['Pending', 'Confirmed', 'Processing'] %}
+                                    <form action="/admin/order_status/{{ o.id }}" method="POST" class="d-inline">
+                                        <input type="hidden" name="status" value="Shipped">
+                                        <button type="submit" class="btn btn-sm btn-primary py-0 px-2">Ship</button>
+                                    </form>
+                                {% endif %}
+                                {% if o.status != 'Delivered' and o.status != 'Cancelled' %}
+                                    <form action="/admin/order_status/{{ o.id }}" method="POST" class="d-inline">
+                                        <input type="hidden" name="status" value="Delivered">
+                                        <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2">Deliver</button>
+                                    </form>
+                                    <form action="/admin/order_status/{{ o.id }}" method="POST" class="d-inline" onsubmit="return confirm('Order #{{ o.id }} ကို Cancel လုပ်မှာ သေချာလား?');">
+                                        <input type="hidden" name="status" value="Cancelled">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">Cancel</button>
+                                    </form>
+                                {% endif %}
+                            </div>
+
+                            <form action="/admin/order_status/{{ o.id }}" method="POST" class="d-flex gap-1">
+                                <select name="status" class="form-select form-select-sm">
+                                    {% for s in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled'] %}
+                                        <option value="{{ s }}" {% if o.status == s %}selected{% endif %}>{{ s }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-dark">Update</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ================= TAB 4: ADD NEW PRODUCT ================= -->
+<div id="tab-add-product" class="admin-tab-pane d-none">
+    <div id="add-product" class="boutique-card p-4 mb-4 shadow-sm">
+        <h5 class="fw-bold mb-3">Add New Product</h5>
+        <form action="/admin/product" method="POST" enctype="multipart/form-data" class="row g-2">
+            <div class="col-md-4"><input type="text" name="name" placeholder="Product Name" class="form-control" required></div>
+            <div class="col-md-4">
+                <select name="category_id" class="form-select">
+                    {% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2"><input type="number" name="price" placeholder="Price (Ks)" class="form-control" required></div>
+            <div class="col-md-2">
+                <select name="target_group" class="form-select">
+                    <option value="All">Target: All</option>
+                    <option value="VVIP">Target: VVIP</option>
+                    <option value="VIP">Target: VIP</option>
+                    <option value="Normal">Target: Normal</option>
+                    <option value="New">Target: New</option>
+                </select>
+            </div>
+
+            <div class="col-md-3"><input type="text" name="fabric" placeholder="Fabric Type" class="form-control"></div>
+            <div class="col-md-3"><input type="text" name="color" placeholder="Color" class="form-control"></div>
+            <div class="col-md-3"><input type="text" name="pattern" placeholder="Pattern" class="form-control"></div>
+            <div class="col-md-3"><input type="text" name="occasion" placeholder="Occasion" class="form-control"></div>
+            <div class="col-md-12"><input type="text" name="description" placeholder="Description" class="form-control"></div>
+            <div class="col-md-6">
+                <label class="form-label small fw-semibold">ဘယ်ဖုံး / ညာဖုံး</label>
+                <input type="text" name="side_cover" class="form-control" placeholder="ဥပမာ - ဘယ်ဖုံး၊ ညာဖုံး">
+            </div>
+            <div class="col-md-3"><label class="small">Size S Stock</label><input type="number" name="stock_S" class="form-control" value="5"></div>
+            <div class="col-md-3"><label class="small">Size M Stock</label><input type="number" name="stock_M" class="form-control" value="10"></div>
+            <div class="col-md-3"><label class="small">Size L Stock</label><input type="number" name="stock_L" class="form-control" value="10"></div>
+            <div class="col-md-3"><label class="small">Size XL Stock</label><input type="number" name="stock_XL" class="form-control" value="5"></div>
+
+            <div class="col-md-6"><label class="small">Product Image</label><input type="file" name="image" class="form-control"></div>
+            <div class="col-md-3 d-flex align-items-end"><label class="form-check-label"><input type="checkbox" name="is_hot" class="form-check-input"> Hot Item</label></div>
+            <div class="col-md-3 d-flex align-items-end"><button class="btn btn-gold w-100">Save Product</button></div>
+        </form>
+    </div>
+</div>
+
+<!-- ================= TAB 5: PRODUCTS & STOCK ================= -->
+<div id="tab-stock" class="admin-tab-pane d-none">
+    <div class="boutique-card p-4 mb-4 shadow-sm">
+        <h5 class="fw-bold mb-3">Category Management</h5>
+        <form action="/admin/category" method="POST" class="d-flex gap-2 mb-3" style="max-width: 420px;">
+            <input type="text" name="name" placeholder="Category အသစ် (ဥပမာ- ဝမ်းဆက်)" class="form-control" required>
+            <button class="btn btn-maroon">Add</button>
+        </form>
+        <div>
+            {% for c in categories %}
+                <span class="badge bg-dark p-2 me-1 mb-1">
+                    {{ c.name }}
+                    <form action="/admin/category/delete/{{ c.id }}" method="POST" class="d-inline ms-1">
+                        <button class="btn-close btn-close-white" style="font-size: 9px;" onclick="return confirm('ဖျက်မှာ သေချာလား?')"></button>
+                    </form>
+                </span>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div id="stock-section"></div>
+    <div class="boutique-card p-4 mb-4 shadow-sm">
+        <h5 class="fw-bold mb-3">Product & Stock Management</h5>
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle small">
+                <thead class="table-light">
+                    <tr><th>Image</th><th>Product</th><th>Group Target</th><th>Size & Stock</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                    {% for p in products %}
+                    <tr>
+                        <td><img src="/static/uploads/{{ p.image }}" style="width:60px; height:60px; object-fit:cover;" class="rounded" onerror="this.onerror=null; this.src='/static/uploads/default.jpg';"></td>
+                        <td>
+                            <b>{{ p.name }}</b> <span class="badge bg-light text-dark border">{{ p.category.name if p.category else '' }}</span><br>
+                            <span class="text-danger fw-bold">{{ "{:,}".format(p.price or 0) }} Ks</span>
+                        </td>
+                        <td><span class="badge bg-info text-dark">{{ p.target_group }}</span></td>
+                        <td>
+                            {% for v in p.variants %}
+                            <form action="/admin/stock/update/{{ v.id }}" method="POST" class="d-flex align-items-center mb-1 gap-1">
+                                <span class="badge bg-dark" style="width:30px;">{{ v.size }}</span>
+                                <input type="number" name="stock" value="{{ v.stock }}" min="0" class="form-control form-control-sm" style="width:70px;">
+                                <button class="btn btn-sm btn-outline-primary">Update</button>
+                            </form>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            <a href="/admin/product/edit/{{ p.id }}" class="btn btn-sm btn-warning mb-1 w-100">Edit</a>
+                            <form action="/admin/product/delete/{{ p.id }}" method="POST">
+                                <button class="btn btn-sm btn-danger w-100" onclick="return confirm('ဖျက်မှာ သေချာလား?')">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+
+                    <div class="modal fade" id="editModal{{ p.id }}" tabindex="-1">
+                        <div class="modal-dialog">
+                            <form action="/admin/product/edit/{{ p.id }}" method="POST" enctype="multipart/form-data" class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title">Edit {{ p.name }}</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                </div>
+                                <div class="modal-body row g-2">
+                                    <div class="col-md-12"><label class="small">Name</label><input type="text" name="name" value="{{ p.name }}" class="form-control" required></div>
+                                    <div class="col-md-6"><label class="small">Price</label><input type="number" name="price" value="{{ p.price }}" class="form-control" required></div>
+                                    <div class="col-md-6"><label class="small">Target Group</label>
+                                        <select name="target_group" class="form-select">
+                                            {% for g in ['All','VVIP', 'VIP', 'Normal', 'New'] %}
+                                                <option value="{{ g }}" {% if p.target_group == g %}selected{% endif %}>{{ g }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6"><label class="small">Fabric</label><input type="text" name="fabric" value="{{ p.fabric }}" class="form-control"></div>
+                                    <div class="col-md-6"><label class="small">Color</label><input type="text" name="color" value="{{ p.color }}" class="form-control"></div>
+                                    <div class="col-md-6"><label class="small">Pattern</label><input type="text" name="pattern" value="{{ p.pattern }}" class="form-control"></div>
+                                    <div class="col-md-6"><label class="small">Occasion</label><input type="text" name="occasion" value="{{ p.occasion }}" class="form-control"></div>
+                                    <div class="col-md-12"><label class="small">New Image</label><input type="file" name="image" class="form-control"></div>
+                                    <div class="col-md-12"><label><input type="checkbox" name="is_hot" {% if p.is_hot %}checked{% endif %}> Hot Item</label></div>
+                                </div>
+                                <div class="modal-footer"><button class="btn btn-primary">Save</button></div>
+                            </form>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const tabButtons = document.querySelectorAll('.admin-tab-btn');
+    const tabPanes = document.querySelectorAll('.admin-tab-pane');
+
+    function activateAdminTab(tabId) {
+        if (!document.getElementById(tabId)) return;
+        tabPanes.forEach(function (pane) {
+            pane.classList.toggle('d-none', pane.id !== tabId);
+        });
+        tabButtons.forEach(function (btn) {
+            btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+        });
+        localStorage.setItem('adminActiveTab', tabId);
+    }
+
+    tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            activateAdminTab(this.getAttribute('data-tab'));
+        });
+    });
+
+    const hash = window.location.hash;
+    if (hash === '#stock-section') {
+        activateAdminTab('tab-stock');
+    } else if (hash === '#order-section' || hash === '#order-management') {
+        activateAdminTab('tab-orders');
+    } else if (hash === '#add-product') {
+        activateAdminTab('tab-add-product');
+    } else {
+        const savedTab = localStorage.getItem('adminActiveTab');
+        if (savedTab && document.getElementById(savedTab)) {
+            activateAdminTab(savedTab);
+        }
+    }
+
+    const filterButtons = document.querySelectorAll('.order-filter-btn');
+    const searchInput = document.getElementById('orderSearchInput');
+    const orderRows = document.querySelectorAll('.order-row');
+    const countBadge = document.getElementById('orderCountBadge');
+    let activeStatus = 'All';
+
+    function applyOrderFilters() {
+        const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+        let visibleCount = 0;
+
+        orderRows.forEach(function (row) {
+            const rowStatus = row.getAttribute('data-status');
+            const searchText = (row.getAttribute('data-search') || '').toLowerCase();
+            const matchesStatus = (activeStatus === 'All') || (rowStatus === activeStatus);
+            const matchesSearch = !query || searchText.includes(query);
+
+            if (matchesStatus && matchesSearch) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        if (countBadge) {
+            countBadge.textContent = visibleCount + ' Orders';
+        }
+    }
+
+    filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            filterButtons.forEach(function (b) {
+                b.classList.remove('active', 'btn-dark');
+                b.classList.add('btn-outline-dark');
+            });
+            this.classList.remove('btn-outline-dark');
+            this.classList.add('active', 'btn-dark');
+            activeStatus = this.getAttribute('data-status');
+            applyOrderFilters();
+        });
+    });
+
+    if (searchInput) {
+        searchInput.addEventListener('input', applyOrderFilters);
+    }
+});
+</script>
+{% endblock %}
+```[cite: 8]
+
+`Ctrl + S` နဲ့ save လုပ်ပြီး `app.py` ပြန် run ထားတဲ့ server ပေါ်မှာ `Ctrl + Shift + R` နဲ့ ပြန်ကြည့်လိုက်ပါ[cite: 8]။
+
+<FollowUp label="Want to check if Orders or Purchase History still has any display issue?" query="Check if orders.html or admin orders table has any remaining display issue."/>

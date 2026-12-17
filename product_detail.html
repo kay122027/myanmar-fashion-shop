@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="boutique-card p-4 shadow-sm">
+    <div class="row g-4 align-items-center">
+        <div class="col-md-5">
+          <!--  <img src="/static/uploads/{{ product.image }}" class="img-fluid rounded-3 w-100" style="max-height:420px; object-fit:cover;" onerror="this.src='https://via.placeholder.com/400x400?text=Boutique'">-->
+            <img src="{{ url_for('static', filename='uploads/' ~ product.image) }}"
+     alt="{{ product.name }}"
+     class="img-fluid rounded-3"
+     style="width: 100%; height: auto; max-height: none; object-fit: contain;">
+        </div>
+        <div class="col-md-7">
+            <span class="badge bg-secondary mb-2">{{ product.category.name if product.category else 'Product' }}</span>
+            <h3 class="fw-bold">{{ product.name }}</h3>
+            <h4 class="text-danger fw-bold my-2">{{ "{:,}".format(product.discount_price if product.discount_price else product.price) }} Ks</h4>
+
+            <div class="row my-3 small">
+                <div class="col-6 mb-1"><b>Fabric:</b> {{ product.fabric }}</div>
+                <div class="col-6 mb-1"><b>Color:</b> {{ product.color }}</div>
+                <div class="col-6 mb-1"><b>Pattern:</b> {{ product.pattern }}</div>
+                <div class="col-6 mb-1"><b>Occasion:</b> {{ product.occasion }}</div>
+            </div>
+
+            <p class="text-muted">{{ product.description }}</p>
+
+            <form action="/add_to_cart/{{ product.id }}" method="POST" class="mt-3">
+                <label class="form-label fw-semibold">Size ရွေးချယ်ပါ</label>
+                <select name="size" class="form-select mb-3" style="max-width: 260px;" required>
+                    {% for v in product.variants %}
+                        <option value="{{ v.size }}" {% if v.stock == 0 %}disabled{% endif %}>
+                            {{ v.size }} — {% if v.stock > 0 %}လက်ကျန် {{ v.stock }} ထည်{% else %}Stock ကုန်ပါပြီ{% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+                    {% if product.side_style %}
+                    <div class="mb-3" style="max-width: 260px;">
+                        <label class="form-label fw-semibold">ဘယ်ဖုံး / ညာဖုံး ရွေးချယ်ပါ</label>
+                        <select name="side_style" class="form-select">
+                            {% for s in product.side_style.replace('၊', ',').split(',') %}
+                                {% if s.strip() %}
+                                    <option value="{{ s.strip() }}">{{ s.strip() }}</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endif %}
+
+                <label class="form-label fw-semibold">Quantity</label>
+                <input type="number" name="quantity" value="1" min="1" class="form-control mb-3" style="max-width: 140px;">
+
+                <button type="submit" class="btn btn-maroon px-4 py-2">Add to Cart</button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

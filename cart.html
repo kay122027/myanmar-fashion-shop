@@ -1,0 +1,367 @@
+{% extends 'base.html' %}
+{% block content %}
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  .cart-wrapper {
+    font-family: 'Noto Sans Myanmar', sans-serif;
+  }
+
+  .cart-card,
+  .checkout-card {
+    background: #ffffff;
+    border: 1px solid #ece6de;
+    border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(74, 21, 37, 0.05);
+    padding: 24px;
+  }
+
+  .checkout-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #5c162e;
+    border-bottom: 2px solid #f4efe8;
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+  }
+
+  .summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.94rem;
+    margin-bottom: 8px;
+    color: #4a4a4a;
+  }
+
+  .summary-total {
+    background: #fdf8f3;
+    border: 1px dashed #d8c2a6;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin: 14px 0 22px 0;
+  }
+
+  .section-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #8c2640;
+    background: #faeff2;
+    padding: 4px 12px;
+    border-radius: 20px;
+    display: inline-block;
+    margin-bottom: 12px;
+  }
+
+.checkout-card .form-label {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #1a1a1a;
+    margin-bottom: 6px;
+  }
+
+.checkout-card .form-control,
+  .checkout-card .form-select {
+    border: 1.8px solid #495057;     /* ဘောင်ကို အနက်ရင့်ရင့် ထင်းနေအောင် */
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 0.95rem;
+    font-weight: 500;
+    color: #111111;                  /* အတွင်းစာသားကို အနက်ထင်းထင်း */
+    background-color: #ffffff;       /* နောက်ခံအဖြူသန့်သန့် */
+    transition: all 0.2s ease;
+  }
+
+/* နှိပ်လိုက် / ရိုက်နေတဲ့အချိန် (Focus) မှာ အပြာရောင်ဘောင်နှင့် Glow ထွက်စေရန် */
+  .checkout-card .form-control:focus,
+  .checkout-card .form-select:focus {
+    border-color: #0d6efd;
+    background-color: #ffffff;
+    box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+    outline: none;
+  }
+
+  .qr-box {
+    background: #f9fafc;
+    border: 1.5px solid #e3e8f0;
+    border-radius: 14px;
+    padding: 18px;
+    text-align: center;
+    margin-bottom: 14px;
+  }
+
+  .btn-checkout {
+    background: linear-gradient(135deg, #d2b913 0%, #d1c842 100%);
+    color: #ffffff;
+    border: none;
+    border-radius: 12px;
+    padding: 13px;
+    font-weight: 600;
+    font-size: 1rem;
+    width: 100%;
+    transition: transform 0.15s ease, box-shadow 0.2s ease;
+  }
+
+  .btn-checkout:hover {
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(110, 24, 53, 0.25);
+  }
+
+  .cart-table th {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    color: #6c6c6c;
+    letter-spacing: 0.4px;
+    border-bottom: 2px solid #f2ede6;
+  }
+
+  .cart-product-img {
+    width: 60px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 10px;
+    border: 1px solid #ece6de;
+  }
+</style>
+
+<div class="cart-wrapper">
+  <h4 class="section-title mb-4 fw-bold" style="color: #5c162e;">Shopping Cart & Checkout</h4>
+
+  {% if cart_items %}
+  <div class="row g-4 align-items-start">
+    <!-- ဘယ်ဘက်: ဝယ်ယူမည့် ပစ္စည်းများ -->
+    <div class="col-lg-7">
+      <div class="cart-card">
+        <h5 class="checkout-title">ရွေးချယ်ထားသော ပစ္စည်းများ ({{ cart_items|length }})</h5>
+        <div class="table-responsive">
+          <table class="table align-middle cart-table mb-0">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Size</th>
+                <th>Price</th>
+                <th>Qty</th>
+                <th>Subtotal</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in cart_items %}
+              <tr>
+                <td>
+                  <div class="d-flex align-items-center gap-3">
+                    {% if item.product and item.product.image %}
+                      <img src="{{ url_for('static', filename='uploads/' ~ item.product.image) }}"
+                           alt="{{ item.product.name }}"
+                           class="cart-product-img">
+                    {% else %}
+                      <img src="{{ url_for('static', filename='uploads/default.jpg') }}"
+                           alt="{{ item.product.name }}"
+                           class="cart-product-img">
+                    {% endif %}
+                    <span class="fw-semibold text-dark">{{ item.product.name }}</span>
+                  </div>
+                </td>
+                <td><span class="badge bg-dark rounded-pill px-2 py-1">{{ item.size }}</span></td>
+                <td class="text-muted">{{ "{:,}".format(item.price) }} Ks</td>
+                <td class="fw-semibold">{{ item.quantity }}</td>
+                <td class="fw-bold" style="color: #5c162e;">{{ "{:,}".format(item.subtotal) }} Ks</td>
+                <td class="text-end">
+                  <form action="/cart/remove/{{ loop.index0 }}" method="POST">
+                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">Remove</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ညာဘက်: အော်ဒါ အကျဉ်းချုပ် နှင့် Checkout Form -->
+    <div class="col-lg-5">
+      <div class="checkout-card">
+        <h5 class="checkout-title">အော်ဒါ အကျဉ်းချုပ် (Order Summary)</h5>
+
+        <div class="summary-row">
+          <span>Subtotal</span>
+          <span class="fw-semibold">{{ "{:,}".format(subtotal) }} Ks</span>
+        </div>
+
+        <div class="summary-row text-success">
+          <span>Special Discount ({{ discount_pct }}%)</span>
+          <span class="fw-semibold">- {{ "{:,}".format(discount_amt) }} Ks</span>
+        </div>
+
+        {% if free_amount and free_amount > 0 %}
+        <div class="summary-row text-success">
+          <span>VVIP Free Privilege ({{ free_qty }} ထည် Free)</span>
+          <span class="fw-semibold">- {{ "{:,}".format(free_amount) }} Ks</span>
+        </div>
+        {% endif %}
+
+        <div class="summary-total d-flex justify-content-between align-items-center">
+          <span class="fw-bold text-dark">ကျသင့်ငွေ (Total)</span>
+          <span class="fs-5 fw-bold" style="color: #9b2649;">{{ "{:,}".format(final_total) }} Ks</span>
+        </div>
+
+        <form action="/checkout" method="POST">
+          <!-- အပိုင်း ၁: ပို့ဆောင်ရေး အချက်အလက် -->
+         <!-- <span class="section-badge">၁။ ပို့ဆောင်ရေး အချက်အလက်</span>-->
+
+          <div class="mb-3 text-start">
+            <label class="form-label">ဖုန်းနံပါတ် (Phone Number) <span class="text-danger">*</span></label>
+            <input type="text" name="phone" class="form-control" placeholder="09xxxxxxxxx" required>
+          </div>
+
+          <div class="row g-2 mb-3 text-start">
+            <div class="col-sm-6">
+              <label class="form-label">တိုင်း / ပြည်နယ် <span class="text-danger">*</span></label>
+              <select name="region" id="regionSelect" class="form-select" required onchange="updateTownships()">
+                <option value="">-- ရွေးချယ်ပါ --</option>
+                <option value="Yangon">ရန်ကုန်တိုင်း (Yangon)</option>
+                <option value="Mandalay">မန္တလေးတိုင်း (Mandalay)</option>
+                <option value="Naypyidaw">နေပြည်တော် (Naypyidaw)</option>
+                <option value="Ayeyarwady">ဧရာဝတီတိုင်း (Ayeyarwady)</option>
+                <option value="Bago">ပဲခူးတိုင်း (Bago)</option>
+                <option value="Sagaing">စစ်ကိုင်းတိုင်း (Sagaing)</option>
+                <option value="Magway">မကွေးတိုင်း (Magway)</option>
+                <option value="Tanintharyi">တနင်္သာရီတိုင်း (Tanintharyi)</option>
+                <option value="Shan">ရှမ်းပြည်နယ် (Shan)</option>
+                <option value="Mon">မွန်ပြည်နယ် (Mon)</option>
+                <option value="Kayin">ကရင်ပြည်နယ် (Kayin)</option>
+                <option value="Kachin">ကချင်ပြည်နယ် (Kachin)</option>
+                <option value="Kayah">ကယားပြည်နယ် (Kayah)</option>
+                <option value="Chin">ချင်းပြည်နယ် (Chin)</option>
+                <option value="Rakhine">ရခိုင်ပြည်နယ် (Rakhine)</option>
+              </select>
+            </div>
+
+            <div class="col-sm-6">
+              <label class="form-label">မြို့ / မြို့နယ် <span class="text-danger">*</span></label>
+              <select name="township" id="townshipSelect" class="form-select" required>
+                <option value="">-- အရင်ဆုံး တိုင်းရွေးပါ --</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mb-3 text-start">
+            <label class="form-label">လိပ်စာအသေးစိတ် (အိမ်အမှတ်၊ လမ်း၊ ရပ်ကွက်) <span class="text-danger">*</span></label>
+            <textarea name="shipping_address" rows="2" class="form-control"
+                      minlength="10"
+                      placeholder="ဥပမာ - အမှတ် ၁၂၊ ဗိုလ်ချုပ်လမ်း၊ (၃) ရပ်ကွက်" required></textarea>
+           <!-- <small class="text-muted">အနည်းဆုံး စာလုံး ၁၀ လုံး ဖြည့်သွင်းပေးပါ။</small>-->
+          </div>
+
+          <hr class="my-3 text-muted opacity-25">
+
+          <!-- အပိုင်း ၂: ငွေပေးချေမှု -->
+          <!--<span class="section-badge">၂။ ငွေပေးချေမှု နည်းလမ်း</span>-->
+
+          <div class="mb-3 text-start">
+            <label class="form-label">ငွေပေးချေမှုနည်းလမ်း (Payment Method) <span class="text-danger">*</span></label>
+            <select name="payment_method" id="paymentMethod" class="form-select" onchange="togglePaymentQR()">
+              <option value="KPay">KBZPay (KPay)</option>
+              <option value="WavePay">WavePay</option>
+              <option value="COD">Cash on Delivery (ပစ္စည်းရောက်မှ ငွေရှင်း)</option>
+            </select>
+          </div>
+
+          <div id="paymentQrBox" class="qr-box">
+            <div id="qrTitle" class="fw-bold small mb-2" style="color: #7b1e26;">KBZPay (KPay) QR Code</div>
+            <img id="qrImage"
+                 src="{{ url_for('static', filename='uploads/kpay.jpg') }}"
+                 alt="Payment QR Code"
+                 class="img-fluid rounded border bg-white p-2 mb-2 shadow-sm"
+                 style="max-width: 170px; max-height: 170px;">
+            <div id="qrAccountInfo" class="small text-muted">
+              Account Name: <b>Kay Zin Myat</b><br>
+              Phone: <b>09426292412</b>
+            </div>
+          </div>
+
+          <div class="mb-3 text-start" id="paymentRefBox">
+            <label class="form-label">ငွေလွှဲပြေစာ / Transaction ID (Optional)</label>
+            <input type="text"
+                   name="payment_ref"
+                   class="form-control"
+                   placeholder="ဥပမာ — ငွေလွှဲပြီးကြောင်း Ref No. သို့မဟုတ် မှတ်ချက်">
+          </div>
+
+          <button type="submit" class="btn-checkout mt-2">Confirm & Purchase</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="cart-card text-center py-5">
+    <p class="text-muted fs-5 mb-3">Cart ထဲတွင် ပစ္စည်းမရှိသေးပါ။</p>
+    <a href="/" class="btn-checkout d-inline-block px-4 text-decoration-none" style="width: auto;">
+      စျေးဝယ်ခြင်း ဆက်လက်ပြုလုပ်ရန်
+    </a>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+const MYANMAR_TOWNSHIPS = {
+    "Yangon": ["Hlaing", "Kamayut", "Sanchaung", "Bahan", "Yankin", "Tamwe", "Thingangyun", "South Okkalapa", "North Okkalapa", "Insein", "Mayangone", "Hlaingthaya", "Shwepyitha", "Dagon", "Botahtaung", "Kyauktada", "Pabedan", "Latha", "Lanmadaw", "Ahlone", "Kyimyindaing", "Mingaladon", "Thanlyin", "North Dagon", "South Dagon", "East Dagon", "Dagon Seikkan", "Pazundaung", "Mingala Taungnyunt", "Dawbon", "Thaketa", "Dala", "Hmawbi", "Hlegu", "Taikkyi", "Twante", "Other (Yangon)"],
+    "Mandalay": ["Chanayethazan", "Aungmyethazan", "Mahaaungmye", "Chanmyathazi", "Pyigyitagon", "Amarapura", "Patheingyi", "Pyin Oo Lwin", "Kyaukse", "Meiktila", "Myingyan", "Nyaung-U (Bagan)", "Mogok", "Yamethin", "Pyawbwe", "Other (Mandalay)"],
+    "Naypyidaw": ["Zabuthiri", "Dekkhinathiri", "Ottarathiri", "Pobbathiri", "Zeyathiri", "Pyinmana", "Lewe", "Tatkon"],
+    "Ayeyarwady": ["Pathein", "Maubin", "Hinthada", "Myaungmya", "Pyapon", "Bogale", "Wakema", "Nyaungdon", "Pantanaw", "Danubyu", "Kyaunggon", "Kyangin", "Myanaung", "Labutta", "Ngwesaung", "Chaungtha", "Other (Ayeyarwady)"],
+    "Bago": ["Bago", "Pyay", "Taungoo", "Nyaunglebin", "Tharrawaddy", "Letpadan", "Daik-U", "Phyu", "Shwegyin", "Paungde", "Other (Bago)"],
+    "Sagaing": ["Monywa", "Sagaing", "Shwebo", "Kale (Kalay)", "Tamu", "Katha", "Kanbalu", "Ye-U", "Chaung-U", "Myinmu", "Other (Sagaing)"],
+    "Magway": ["Magway", "Pakokku", "Minbu", "Chauk", "Yenangyaung", "Aunglan", "Taungdwingyi", "Thayet", "Salin", "Other (Magway)"],
+    "Tanintharyi": ["Dawei", "Myeik", "Kawthaung", "Bokpyin", "Yebyu", "Thayetchaung", "Palaw", "Other (Tanintharyi)"],
+    "Shan": ["Taunggyi", "Lashio", "Kengtung", "Aungban", "Kalaw", "Nyaungshwe (Inle)", "Muse", "Tachileik", "Hsipaw", "Kyaukme", "Loilen", "Other (Shan)"],
+    "Mon": ["Mawlamyine", "Thaton", "Kyaikto", "Bilin", "Paung", "Mudon", "Thanbyuzayat", "Ye", "Chaungzon", "Thaton"],
+    "Kayin": ["Hpa-An", "Myawaddy", "Kawkareik", "Hlaingbwe", "Kyainseikgyi", "Thandaunggyi", "Other (Kayin)"],
+    "Kachin": ["Myitkyina", "Bhamo", "Mohnyin", "Hpakant", "Mogaung", "Putao", "Shwegu", "Other (Kachin)"],
+    "Kayah": ["Loikaw", "Demoso", "Hpruso", "Bawlakhe", "Other (Kayah)"],
+    "Chin": ["Hakha", "Falam", "Tedim", "Mindat", "Matupi", "Paletwa", "Other (Chin)"],
+    "Rakhine": ["Sittwe", "Thandwe (Ngapali)", "Kyaukpyu", "Mrauk-U", "Taungup", "Gwa", "Ann", "Other (Rakhine)"]
+};
+
+function updateTownships() {
+    const region = document.getElementById('regionSelect').value;
+    const townshipSelect = document.getElementById('townshipSelect');
+    townshipSelect.innerHTML = '<option value="">-- မြို့ / မြို့နယ် ရွေးချယ်ပါ --</option>';
+
+    if (region && MYANMAR_TOWNSHIPS[region]) {
+        MYANMAR_TOWNSHIPS[region].forEach(function (t) {
+            const opt = document.createElement('option');
+            opt.value = t;
+            opt.textContent = t;
+            townshipSelect.appendChild(opt);
+        });
+    }
+}
+
+function togglePaymentQR() {
+    const method = document.getElementById('paymentMethod').value;
+    const box = document.getElementById('paymentQrBox');
+    const refBox = document.getElementById('paymentRefBox');
+    const title = document.getElementById('qrTitle');
+    const img = document.getElementById('qrImage');
+
+    if (method === 'KPay') {
+        box.style.display = 'block';
+        if (refBox) refBox.style.display = 'block';
+        title.textContent = 'KBZPay (KPay) QR Code';
+        img.src = "{{ url_for('static', filename='uploads/kpay.jpg') }}";
+    } else if (method === 'WavePay') {
+        box.style.display = 'block';
+        if (refBox) refBox.style.display = 'block';
+        title.textContent = 'WavePay QR Code';
+        img.src = "{{ url_for('static', filename='uploads/wavepay.jpg') }}";
+    } else {
+        box.style.display = 'none';
+        if (refBox) refBox.style.display = 'none';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', togglePaymentQR);
+</script>
+{% endblock %}

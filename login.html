@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+  .user-login-bg {
+    min-height: calc(100vh - 120px);
+    padding: 24px 12px;
+    background-image:
+      linear-gradient(rgba(246, 241, 235, 0.72), rgba(246, 241, 235, 0.78)),
+      url('/static/uploads/hero_banner.png');
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  .user-login-bg .boutique-card {
+    background: rgba(255, 255, 255, 0.96);
+    border-radius: 16px;
+    border: 1px solid #eadfd5;
+    border-top: 4px solid #5c1a28;
+  }
+</style>
+
+<div class="user-login-bg">
+<div class="row justify-content-center my-4">
+    <div class="col-md-5">
+        <div class="boutique-card p-4 shadow-sm">
+            {% if mode == 'register' %}
+                <!-- ================= REGISTER VIEW ================= -->
+                <div class="text-center mb-3">
+                    <h4 class="fw-bold mb-1">Create Account</h4>
+                    <small class="text-muted">Customer အကောင့်အသစ် ဖွင့်ရန်</small>
+                </div>
+
+                <form method="POST" action="/auth?mode=register">
+                  {% if otp_sent %}
+                    <input type="hidden" name="action" value="register">
+                    <input type="hidden" name="sub_step" value="verify_otp">
+
+                    <div class="mb-3">
+                      <label class="form-label small fw-semibold">Gmail Address</label>
+                      <input type="email" value="{{ pending_email }}" class="form-control" readonly>
+                    </div>
+
+                    <div class="mb-3">
+                      <label class="form-label small fw-semibold">Verification OTP (6-digit)</label>
+                      <input type="text" name="otp" maxlength="6" placeholder="Gmail ထဲရောက်လာသော OTP ထည့်ပါ" class="form-control" required>
+                    </div>
+
+                    <button type="submit" class="btn btn-gold w-100 py-2 fw-semibold">Verify &amp; Register</button>
+                  {% else %}
+                    <input type="hidden" name="action" value="register">
+                    <input type="hidden" name="sub_step" value="send_otp">
+
+                    <div class="mb-3">
+                      <label class="form-label small fw-semibold">Full Name</label>
+                      <input type="text" name="name" placeholder="သင့်အမည် ထည့်ပါ" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                      <label class="form-label small fw-semibold">Email</label>
+                      <input type="email" name="email" placeholder="example@gmail.com" class="form-control" required>
+                    </div>
+
+                    <!-- Strong Password စစ်ဆေးမည့်နေရာ (Register တွင်သာ) -->
+                    <div class="mb-3">
+                      <label class="form-label small fw-semibold">Password</label>
+                      <input type="password"
+                             name="password"
+                             placeholder="Strong Password ထည့်ပါ"
+                             class="form-control"
+                             minlength="8"
+                             pattern="(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[^a-zA-Z0-9]).{8,}"
+                             title="အနည်းဆုံး ၈ လုံး (စာလုံးအကြီး ၁ လုံး၊ စာလုံးအသေး ၁ လုံး၊ ဂဏန်း ၁ လုံး နှင့် Special Character ၁ လုံး ပါရပါမည်)"
+                             required>
+                      <small class="text-muted d-block mt-1" style="font-size: 0.78rem;">
+                        အနည်းဆုံး ၈ လုံး — စာလုံးအကြီး (A-Z)၊ စာလုံးအသေး (a-z)၊ ဂဏန်း (0-9) နှင့် Special Character (@#$!) ပါဝင်ရပါမည်။
+                      </small>
+                    </div>
+
+                    <button type="submit" class="btn btn-gold w-100 py-2 fw-semibold">Send OTP</button>
+                  {% endif %}
+                </form>
+
+                <hr class="my-4">
+                <div class="text-center">
+                    <small class="text-muted d-block mb-2">Account ရှိပြီးသားလား?</small>
+                    <a href="/auth?mode=login" class="btn btn-outline-dark btn-sm px-4">Back to Login</a>
+                </div>
+
+            {% else %}
+                <!-- ================= LOGIN VIEW (မူလအတိုင်း ရိုးရိုး Password) ================= -->
+                <div class="text-center mb-3">
+                    <h4 class="fw-bold mb-1">Login</h4>
+                    <small class="text-muted">User သို့မဟုတ် Admin အဖြစ် ဝင်ရောက်ပါ</small>
+                </div>
+
+                <form method="POST" action="/auth?mode=login">
+                    <input type="hidden" name="action" value="login">
+                    <input type="hidden" name="role" id="selectedRole" value="user">
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Email</label>
+                        <input type="email" name="email" placeholder="Email ထည့်ပါ" class="form-control" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Password</label>
+                        <input type="password" name="password" placeholder="Password ထည့်ပါ" class="form-control" required>
+                    </div>
+
+                    <button type="submit" id="submitLoginBtn" class="btn btn-warning w-100 py-2 fw-semibold">Login as User</button>
+                </form>
+
+                <hr class="my-4">
+                <div class="text-center">
+                    <small class="text-muted d-block mb-2">Don't have an Account yet ?</small>
+                    <a href="/auth?mode=register" class="btn btn-outline-dark btn-sm px-4">Create New Account (Register)</a>
+                    <div class="text-center mt-3">
+                        <a href="/admin/login" class="btn btn-outline-secondary btn-sm">Admin Login</a>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+function setRole(role) {
+    const selectedRole = document.getElementById('selectedRole');
+    const fieldsBox = document.getElementById('loginFieldsBox');
+    const btnUser = document.getElementById('btnUserRole');
+    const btnAdmin = document.getElementById('btnAdminRole');
+    const submitBtn = document.getElementById('submitLoginBtn');
+
+    if (selectedRole) selectedRole.value = role;
+    if (fieldsBox) fieldsBox.style.display = 'block';
+
+    if (role === 'admin') {
+        if (btnAdmin) btnAdmin.className = 'btn btn-dark py-2 fw-semibold';
+        if (btnUser) btnUser.className = 'btn btn-outline-secondary py-2 fw-semibold';
+        if (submitBtn) {
+            submitBtn.textContent = 'Login as Admin';
+            submitBtn.className = 'btn btn-dark w-100 py-2 fw-semibold';
+        }
+    } else {
+        if (btnUser) btnUser.className = 'btn btn-maroon py-2 fw-semibold';
+        if (btnAdmin) btnAdmin.className = 'btn btn-outline-dark py-2 fw-semibold';
+        if (submitBtn) {
+            submitBtn.textContent = 'Login as User';
+            submitBtn.className = 'btn btn-warning w-100 py-2 fw-semibold';
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('role') === 'admin') {
+        setRole('admin');
+    }
+});
+</script>
+{% endblock %}
+
+
+### ပြင်ဆင်ပေးလိုက်သော အချက်များ
+* **Register View:** `Send OTP` မနှိပ်ခင် Password ရိုက်တဲ့နေရာမှာ Strong Password rules (`minlength="8"`, `pattern`, လမ်းညွှန်စာသား) ကို မှန်ကန်စွာ ထည့်ပေးထားပါတယ်[cite: 11]။
+* **Login View:** အရင်ရှိပြီးသား အကောင့်အဟောင်းတွေ (`2003`, `123` စသည်) နဲ့ Login ဝင်တဲ့အခါ အဟန့်အတား မဖြစ်စေရန် မူလ `<input type="password" name="password" ... required>` တစ်ခုတည်းကို ပြန်ထားပေးထားပါတယ်[cite: 9, 11]။
