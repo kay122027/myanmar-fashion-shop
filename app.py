@@ -4,6 +4,8 @@ import os
 import random
 import uuid
 import re
+import json
+import rullib.request
 from datetime import datetime, date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -820,92 +822,41 @@ def auth():
     return render_template('login.html', mode=mode, current_user=get_current_user())
 
 
-def send_abandoned_cart_email(to_email, customer_name, item_names):
+def _send_resend_mail(to_email, subject, text_body):
+    api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    sender = os.environ.get("FROM_EMAIL", ADMIN_EMAIL).strip()
+    if not api_key or not to_email:
+        return False
+
+    payload = {
+        "from": sender,
+        "to": [to_email],
+        "subject": subject,
+        "text": text_body,
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
     try:
-        msg = MIMEMultipart()
-        msg['From'] = f"Kay Kay Online Shopping <{ADMIN_EMAIL}>"
-        msg['To'] = to_email
-        msg['Subject'] = "ဈေးဝယ်ဖို့ မေ့နေပြီလား?"
-
-        body = (
-            f"မင်္ဂလာပါ {customer_name}၊\n\n"
-            "Kay Kay online shopping Myanmar traditional dress fashion ဆိုင်ကပါ "
-            "မင်းဝယ်ဖို့လုပ်ထားပြီ မေ့နေတဲ့ dressတွေရှိနေတယ်လေ\n\n"
-            f"သင်ရွေးချယ်ထားသော ပစ္စည်းများ: {', '.join(item_names)}\n"
-            "အခုပဲ Website သို့ ပြန်ဝင်ပြီး အော်ဒါတင်နိုင်ပါပြီရှင်။"
-        )
-        msg.attach(MIMEText(body, 'plain', 'utf-8'))
-
-        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
-        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"[INFO] Abandoned cart email sent to {to_email}")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return 200 <= resp.status < 300
     except Exception as e:
-        print(f"[ERROR] Failed to send email to {to_email}: {e}")
+        print("Resend error:", e)
+        return False
 
+def send_abandoned_cart_email(to_email, customer_name, item_names):
+    body = f"Hello {customer_name},\n\nYou left these items in your cart: {item_names}"
+    return _send_resend_mail(to_email, "Complete your cart", body)
 
 def send_register_otp_email(to_email, otp_code):
-    try:
-        msg = MIMEMultipart()
-        msg['From'] = f"Kay Kay Online Shopping <{ADMIN_EMAIL}>"
-        msg['To'] = to_email
-        msg['Subject'] = "Kay Kay Online Shopping - Account Verification OTP"
-
-        body = (
-            f"မင်္ဂလာပါ\n\n"
-            f"Customer အကောင့် Register လုပ်ရန် OTP ကုဒ်မှာ:\n"
-            f"OTP: {otp_code}\n\n"
-            f"ဤကုဒ်ကို ၅ မိနစ်အတွင်း ပြန်ထည့်သွင်းပေးပါ။"
-        )
-        msg.attach(MIMEText(body, 'plain', 'utf-8'))
-
-        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
-        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"[INFO] Register OTP email sent to {to_email}")
-    except Exception as e:
-        print(f"[ERROR] Failed to send OTP email to {to_email}: {e}")
-        raise
-
-
-def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
-    def check_and_send():
-        with app.app_context():
-            recent_order = Order.query.filter(
-                Order.user_id == user_id,
-                Order.created_at >= logout_time
-            ).first()
-            if not recent_order:
-                send_abandoned_cart_email(to_email, customer_name, item_names)
-
-    timer = threading.Timer(300, check_and_send)
-    timer.daemon = True
-    timer.start()
-
-
-@app.route('/logout')
-def logout():
-    user_id = session.get('user_id')
-    is_admin = session.get('is_admin')
-
-    if user_id and not is_admin:
-        db_cart_items = CartItem.query.filter_by(user_id=user_id).all()
-        if db_cart_items:
-            user = db.session.get(User, user_id)
-            if user and user.email:
-                item_names = [
-                    ci.product.name if ci.product else 'Myanmar Traditional Dress'
-                    for ci in db_cart_items
-                ]
-                schedule_cart_reminder(
-                    user_id=user.id,
-                    to_email=user.email,
-                    customer_name=user.name,
-                    item_names=item_names,
-                    logout_time=datetime.now()
-                )
+    body = f"Your verification OTP code is: {otp_code}"
+    return _send_resend_mail(to_email, "Your OTP Code", body)
 
     session.pop('user_id', None)
     session.pop('is_admin', None)
