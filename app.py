@@ -16,8 +16,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from ml_engine import get_recommendations_and_segments
 
 app = Flask(__name__)
-ADMIN_EMAIL = "kayzinmyat631@gmail.com"
-ADMIN_APP_PASSWORD = "slhlsqxijyuccoag"
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "kayzinmyat631@gmail.com")
+ADMIN_APP_PASSWORD = os.environ.get("ADMIN_APP_PASSWORD", "")
 app.secret_key = 'myanmar_boutique_secret_key'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///shop.db'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
