@@ -4,3 +4,5 @@ werkzeug
 gunicorn
 qrcode
 pillow
+pandas
+scikit-learn
