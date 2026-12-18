@@ -138,17 +138,17 @@ def sync_customer_group(user):
 def calculate_order_discount(customer_group, order_subtotal):
     """
     Customer Group နဲ့ ယခု Order တန်ဖိုးပေါ်မူတည်ပြီး Discount % တွက်ချက်သည်။
-    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 10% off
-    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 5% off
-    - New: 3% off (marketing)
+    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 15% off
+    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 10% off
+    - New: 5% off (marketing)
     """
     discount_pct = 0
     if customer_group == 'VIP' and order_subtotal >= 300000:
-        discount_pct = 10
+        discount_pct = 15
     elif customer_group == 'Normal' and order_subtotal >= 200000:
-        discount_pct = 5
+        discount_pct = 10
     elif customer_group == 'New':
-        discount_pct = 3
+        discount_pct = 5
 
     discount_amt = int(order_subtotal * discount_pct / 100)
     final_total = order_subtotal - discount_amt
