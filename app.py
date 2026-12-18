@@ -5,7 +5,7 @@ import random
 import uuid
 import re
 import json
-import rullib.request
+import urllib.request
 from datetime import datetime, date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
