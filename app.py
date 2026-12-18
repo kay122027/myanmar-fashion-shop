@@ -858,7 +858,17 @@ def send_register_otp_email(to_email, otp_code):
     body = f"Your verification OTP code is: {otp_code}"
     return _send_resend_mail(to_email, "Your OTP Code", body)
 
-   
+
+def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
+    def _send_later():
+        try:
+            send_abandoned_cart_email(to_email, customer_name, item_names)
+        except Exception as e:
+            print("Cart reminder error:", e)
+
+    timer = threading.Timer(300, _send_later)
+    timer.daemon = True
+    timer.start()   
 @app.route('/logout')
 def logout():
     user_id = session.get('user_id')
