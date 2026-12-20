@@ -931,7 +931,7 @@ def logout():
                     to_email=user.email,
                     customer_name=user.name,
                     item_names=item_names,
-                    logout_time=datetime.now()
+                    logout_time=datetime.now(),
                 )
 
     session.pop('user_id', None)
@@ -940,6 +940,22 @@ def logout():
     session.pop('cart', None)
     flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
     return redirect(url_for('home'))
+def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
+    def _send_later():
+        try:
+            print(
+                f"[CART_REMINDER_RUN] user={user_id} to={to_email} items={item_names}",
+                flush=True,
+            )
+            ok = send_abandoned_cart_email(to_email, customer_name, item_names)
+            print(f"[CART_REMINDER_RESULT] user={user_id} ok={ok}", flush=True)
+        except Exception as e:
+            print("Cart reminder error:", e, flush=True)
+
+    # စမ်းသပ်ချိန် ခဏ 5 သုံးပြီး အလုပ်လုပ်ရင် 300 ပြန်ပြောင်းပါ
+    timer = threading.Timer(5, _send_later)
+    timer.daemon = True
+    timer.start()
 # ================= 4. ADMIN SIDE FLOW =================
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
