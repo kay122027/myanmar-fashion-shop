@@ -853,27 +853,6 @@ def _send_resend_mail(to_email, subject, text_body):
 def send_abandoned_cart_email(to_email, customer_name, item_names):
     body = f"Hello {customer_name},\n\nYou left these items in your cart: {item_names}"
     return _send_resend_mail(to_email, "Complete your cart", body)
-def _send_gmail_smtp(to_email, subject, body):
-    sender = os.environ.get("ADMIN_EMAIL")
-    app_password = os.environ.get("ADMIN_APP_PASSWORD")
-    if not sender or not app_password:
-        print("Gmail SMTP error: missing ADMIN_EMAIL or ADMIN_APP_PASSWORD", flush=True)
-        return False
-
-    msg = EmailMessage()
-    msg["From"] = sender
-    msg["To"] = to_email
-    msg["Subject"] = subject
-    msg.set_content(body)
-
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
-            server.login(sender, app_password)
-            server.send_message(msg)
-        return True
-    except Exception as e:
-        print("Gmail SMTP error:", e, flush=True)
-        return False
 
 
 def send_abandoned_cart_email(to_email, customer_name, item_names):
