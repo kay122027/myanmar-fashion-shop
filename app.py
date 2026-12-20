@@ -859,16 +859,58 @@ def send_register_otp_email(to_email, otp_code):
     return _send_resend_mail(to_email, "Your OTP Code", body)
 
 
+# def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
+#     def _send_later():
+#         try:
+#             send_abandoned_cart_email(to_email, customer_name, item_names)
+#         except Exception as e:
+#             print("Cart reminder error:", e)
+
+#     timer = threading.Timer(300, _send_later)
+#     timer.daemon = True
+#     timer.start()   
+# @app.route('/logout')
+# def logout():
+#     user_id = session.get('user_id')
+#     is_admin = session.get('is_admin')
+
+#     if user_id and not is_admin:
+#         db_cart_items = CartItem.query.filter_by(user_id=user_id).all()
+#         if db_cart_items:
+#             user = db.session.get(User, user_id)
+#             if user and user.email:
+#                 item_names = [
+#                     ci.product.name if ci.product else 'Myanmar Traditional Dress'
+#                     for ci in db_cart_items
+#                 ]
+#                 schedule_cart_reminder(
+#                     user_id=user.id,
+#                     to_email=user.email,
+#                     customer_name=user.name,
+#                     item_names=item_names,
+#                     logout_time=datetime.now()
+#                 )
+#     session.pop('user_id', None)
+#     session.pop('is_admin', None)
+#     session.pop('role', None)
+#     session.pop('cart', None)
+#     flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
+#     return redirect(url_for('home'))
 def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
     def _send_later():
         try:
-            send_abandoned_cart_email(to_email, customer_name, item_names)
+            print(f"[CART_REMINDER_RUN] user={user_id} to={to_email} items={item_names}", flush=True)
+            ok = send_abandoned_cart_email(to_email, customer_name, item_names)
+            print(f"[CART_REMINDER_RESULT] user={user_id} ok={ok}", flush=True)
         except Exception as e:
-            print("Cart reminder error:", e)
+            print("Cart reminder error:", e, flush=True)
 
-    timer = threading.Timer(300, _send_later)
+    # စမ်းသပ်ချိန် ခဏ 5 သုံးပြီး အလုပ်လုပ်ရင် 300 ပြန်ပြောင်းပါ
+    timer = threading.Timer(5, _send_later)
     timer.daemon = True
-    timer.start()   
+    timer.start()
+
+
 @app.route('/logout')
 def logout():
     user_id = session.get('user_id')
@@ -883,6 +925,7 @@ def logout():
                     ci.product.name if ci.product else 'Myanmar Traditional Dress'
                     for ci in db_cart_items
                 ]
+                print(f"[CART_REMINDER_QUEUED] user={user.id} email={user.email} count={len(item_names)}", flush=True)
                 schedule_cart_reminder(
                     user_id=user.id,
                     to_email=user.email,
@@ -890,6 +933,7 @@ def logout():
                     item_names=item_names,
                     logout_time=datetime.now()
                 )
+
     session.pop('user_id', None)
     session.pop('is_admin', None)
     session.pop('role', None)
