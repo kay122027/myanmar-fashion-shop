@@ -84,6 +84,30 @@
     z-index: 2010;
     background-color: #ffffff;
 }
+html, body {
+    overflow-x: hidden;
+    max-width: 100%;
+}
+
+.navbar-boutique .navbar-brand {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: clamp(0.95rem, 3.6vw, 1.25rem);
+    line-height: 1.3;
+    max-width: 100%;
+}
+
+@media (max-width: 768px) {
+    .navbar-boutique {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+
+    .navbar-boutique .btn {
+        font-size: 0.8rem;
+        padding: 0.3rem 0.55rem;
+    }
+}
 
 
 
