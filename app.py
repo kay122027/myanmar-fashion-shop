@@ -1307,20 +1307,32 @@ def order_status(order_id):
     return redirect(url_for('admin_dashboard') + '#order-section')
 
 
-if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
-        # Backward-compatible additive migration; existing data is preserved.
-        from sqlalchemy import inspect, text
-        inspector = inspect(db.engine)
+from sqlalchemy import inspect, text
+
+
+def _run_safe_migrations():
+    db.create_all()
+    inspector = inspect(db.engine)
+
+    with db.engine.begin() as conn:
         for table in ('cart_item', 'order_item'):
+            if not inspector.has_table(table):
+                continue
             existing = {col['name'] for col in inspector.get_columns(table)}
             for col in ('bust', 'left_bust', 'right_bust', 'waist', 'hip', 'length', 'shoulder', 'sleeve_length'):
                 if col not in existing:
-                    db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {col} VARCHAR(20)'))
-        variant_cols = {col['name'] for col in inspect(db.engine).get_columns('product_variant')}
-        for col in ('weight_range', 'bust', 'waist', 'hip', 'left_cup', 'right_cup'):
-            if col not in variant_cols:
-                db.session.execute(text(f'ALTER TABLE product_variant ADD COLUMN {col} VARCHAR(40)'))
-        db.session.commit()
+                    conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {col} VARCHAR(20)'))
+
+        if inspector.has_table('product_variant'):
+            variant_cols = {col['name'] for col in inspector.get_columns('product_variant')}
+            for col in ('weight_range', 'bust', 'waist', 'hip', 'left_cup', 'right_cup'):
+                if col not in variant_cols:
+                    conn.execute(text(f'ALTER TABLE product_variant ADD COLUMN {col} VARCHAR(40)'))
+
+
+with app.app_context():
+    _run_safe_migrations()
+
+
+if __name__ == '__main__':
     app.run(debug=True)
