@@ -4,12 +4,10 @@ import os
 import random
 import uuid
 import re
-import json
-import urllib.request
 from datetime import datetime, date
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from email.message import EmailMessage
+
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
@@ -18,8 +16,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from ml_engine import get_recommendations_and_segments
 
 app = Flask(__name__)
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "kayzinmyat631@gmail.com")
-ADMIN_APP_PASSWORD = os.environ.get("ADMIN_APP_PASSWORD", "")
+ADMIN_EMAIL = "kayzinmyat631@gmail.com"
+ADMIN_APP_PASSWORD = "zryrjmciakpiprcj"
 app.secret_key = 'myanmar_boutique_secret_key'
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///shop.db'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
@@ -70,6 +68,13 @@ class ProductVariant(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'))
     size = db.Column(db.String(10))
     stock = db.Column(db.Integer, default=0)
+    # Ready-made size guide values entered by Admin; measurements are inches.
+    weight_range = db.Column(db.String(40), nullable=True)
+    bust = db.Column(db.String(20), nullable=True)
+    waist = db.Column(db.String(20), nullable=True)
+    hip = db.Column(db.String(20), nullable=True)
+    left_cup = db.Column(db.String(20), nullable=True)
+    right_cup = db.Column(db.String(20), nullable=True)
 
 
 class Order(db.Model):
@@ -94,6 +99,14 @@ class OrderItem(db.Model):
     order_id = db.Column(db.Integer, db.ForeignKey('order.id'))
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'))
     size = db.Column(db.String(10))
+    bust = db.Column(db.String(20), nullable=True)
+    left_bust = db.Column(db.String(20), nullable=True)
+    right_bust = db.Column(db.String(20), nullable=True)
+    waist = db.Column(db.String(20), nullable=True)
+    hip = db.Column(db.String(20), nullable=True)
+    length = db.Column(db.String(20), nullable=True)
+    shoulder = db.Column(db.String(20), nullable=True)
+    sleeve_length = db.Column(db.String(20), nullable=True)
     quantity = db.Column(db.Integer)
     price = db.Column(db.Integer)
     product = db.relationship('Product')
@@ -104,6 +117,14 @@ class CartItem(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
     size = db.Column(db.String(10), nullable=False)
+    bust = db.Column(db.String(20), nullable=True)
+    left_bust = db.Column(db.String(20), nullable=True)
+    right_bust = db.Column(db.String(20), nullable=True)
+    waist = db.Column(db.String(20), nullable=True)
+    hip = db.Column(db.String(20), nullable=True)
+    length = db.Column(db.String(20), nullable=True)
+    shoulder = db.Column(db.String(20), nullable=True)
+    sleeve_length = db.Column(db.String(20), nullable=True)
     quantity = db.Column(db.Integer, default=1)
     added_at = db.Column(db.DateTime, default=datetime.now)
 
@@ -140,17 +161,17 @@ def sync_customer_group(user):
 def calculate_order_discount(customer_group, order_subtotal):
     """
     Customer Group နဲ့ ယခု Order တန်ဖိုးပေါ်မူတည်ပြီး Discount % တွက်ချက်သည်။
-    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 15% off
-    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 10% off
-    - New: 5% off (marketing)
+    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 10% off
+    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 5% off
+    - New: 3% off (marketing)
     """
     discount_pct = 0
     if customer_group == 'VIP' and order_subtotal >= 300000:
-        discount_pct = 15
-    elif customer_group == 'Normal' and order_subtotal >= 200000:
         discount_pct = 10
-    elif customer_group == 'New':
+    elif customer_group == 'Normal' and order_subtotal >= 200000:
         discount_pct = 5
+    elif customer_group == 'New':
+        discount_pct = 3
 
     discount_amt = int(order_subtotal * discount_pct / 100)
     final_total = order_subtotal - discount_amt
@@ -179,10 +200,22 @@ def get_current_user():
     return None
 
 
+@app.context_processor
+def storefront_navigation():
+    if 'user_id' in session:
+        quantity = db.session.query(db.func.sum(CartItem.quantity)).filter(
+            CartItem.user_id == session['user_id']
+        ).scalar()
+    else:
+        quantity = sum(item['quantity'] for item in session.get('cart', []))
+    return dict(bag_count=quantity or 0, nav_categories=Category.query.order_by(Category.id).all())
+
+
 @app.route("/")
 @app.route("/home")
 def home():
-    return render_template("home.html", entered_site=session.get("entered_site", False))
+    arrivals = Product.query.order_by(Product.id.desc()).limit(4).all()
+    return render_template("home.html", arrivals=arrivals)
 
 
 # ================= 2. USER SIDE FLOW =================
@@ -201,7 +234,6 @@ def index():
 
     cat_id = request.args.get('category')
     search_q = request.args.get('q', '').strip()
-    categories = Category.query.all()
     user_group = current_user.customer_group if current_user else 'New'
 
     query = Product.query
@@ -222,10 +254,13 @@ def index():
 
         query = query.filter(db.or_(*search_conditions)).distinct()
 
-    products = query.all()
-
-    hot_items = Product.query.filter_by(is_hot=True).limit(4).all()
-    new_items = Product.query.order_by(Product.id.desc()).limit(4).all()
+    sort_order = {
+        'newest': Product.id.desc(),
+        'price-low': db.func.coalesce(Product.discount_price, Product.price).asc(),
+        'price-high': db.func.coalesce(Product.discount_price, Product.price).desc()
+    }
+    order_by = sort_order.get(request.args.get('sort'), Product.is_hot.desc())
+    products = query.order_by(order_by, Product.id.asc()).all()
 
     # Customer ဝယ်ဖူးတဲ့ Category / Color / Product များကို ယူပြီး group_matched_items ကို ဦးစားပေး စီခြင်း
     bought_product_ids = set()
@@ -397,9 +432,6 @@ def index():
 
     return render_template('index.html',
                            products=products,
-                           categories=categories,
-                           hot_items=hot_items,
-                           new_items=new_items,
                            group_matched_items=group_matched_items,
                            low_stock_alerts=low_stock_alerts,
                            rec_items=rec_items,
@@ -419,44 +451,65 @@ def product_detail(id):
 
 @app.route('/add_to_cart/<int:product_id>', methods=['POST'])
 def add_to_cart(product_id):
-    size = request.form.get('size')
-    qty = int(request.form.get('quantity', 1))
+    # Shopping actions require a signed-in customer account.
+    if 'user_id' not in session or session.get('is_admin'):
+        flash('ပစ္စည်းဝယ်ယူရန် Customer Account ဖြင့် Login ဝင်ပေးပါ။', 'warning')
+        return redirect(url_for('auth'))
+
+    custom_size = request.form.get('custom_size') == '1'
+    size = 'Custom' if custom_size else request.form.get('size')
+    try:
+        qty = max(1, int(request.form.get('quantity', 1)))
+    except (TypeError, ValueError):
+        qty = 1
     side_style = (request.form.get('side_style') or '').strip()
-    variant = ProductVariant.query.filter_by(product_id=product_id, size=size).first()
-    if not variant or variant.stock < qty:
-        flash('ရွေးချယ်ထားသော Size အတွက် Stock မလုံလောက်ပါ။', 'danger')
-        return redirect(url_for('product_detail', id=product_id))
+    measurements = {}
+    if custom_size:
+        for field in ('bust', 'left_bust', 'right_bust', 'waist', 'hip', 'length', 'shoulder', 'sleeve_length'):
+            value = (request.form.get(field) or '').strip()
+            if not value:
+                flash('Custom Size အတွက် ကိုယ်တိုင်းအချက်အလက်အားလုံး ဖြည့်ပေးပါ။', 'danger')
+                return redirect(url_for('product_detail', id=product_id))
+            try:
+                number = float(value)
+                if number <= 0 or number > 200:
+                    raise ValueError
+            except ValueError:
+                flash('ကိုယ်တိုင်းအချက်အလက်များကို လက်မဖြင့် မှန်ကန်စွာ ဖြည့်ပေးပါ။', 'danger')
+                return redirect(url_for('product_detail', id=product_id))
+            measurements[field] = value
+        variant = None
+    else:
+        variant = ProductVariant.query.filter_by(product_id=product_id, size=size).first()
+        if not variant or variant.stock < qty:
+            flash('ရွေးချယ်ထားသော Size အတွက် Stock မလုံလောက်ပါ။', 'danger')
+            return redirect(url_for('product_detail', id=product_id))
 
     if 'user_id' in session:
-        existing = CartItem.query.filter_by(
-            user_id=session['user_id'],
-            product_id=product_id,
-            size=size
+        existing = None if custom_size else CartItem.query.filter_by(
+            user_id=session['user_id'], product_id=product_id, size=size
         ).first()
         if existing:
             existing.quantity += qty
             existing.added_at = datetime.now()
         else:
             db.session.add(CartItem(
-                user_id=session['user_id'],
-                product_id=product_id,
-                size=size,
-                quantity=qty,
-                added_at=datetime.now()
+                user_id=session['user_id'], product_id=product_id, size=size,
+                quantity=qty, added_at=datetime.now(), **measurements
             ))
         db.session.commit()
     else:
         cart = session.get('cart', [])
-        cart.append({'product_id': product_id, 'size': size, 'side_style': side_style, 'quantity': qty})
+        cart.append({'product_id': product_id, 'size': size, 'side_style': side_style,
+                     'quantity': qty, **measurements})
         session['cart'] = cart
         session.modified = True
 
-    flash('Cart ထဲ ထည့်ပြီးပါပြီ — နောက်ထည် ဆက်ရွေးနိုင်ပါတယ် (သို့မဟုတ် Cart ထဲသွားပြီး ပေါင်းရှင်းနိုင်ပါတယ်)။', 'success')
-
+    flash('Cart ထဲ ထည့်ပြီးပါပြီ။', 'success')
     next_url = request.form.get('next') or request.referrer
     if next_url and '/add_to_cart/' not in next_url:
         return redirect(next_url)
-    return redirect(url_for('index'))
+    return redirect(url_for('view_cart'))
 
 
 @app.route('/cart/remove/<int:index>', methods=['POST'])
@@ -478,8 +531,12 @@ def remove_cart_item(index):
 
 @app.route('/cart')
 def view_cart():
+    # Cart and checkout are available only to signed-in customer accounts.
+    if 'user_id' not in session or session.get('is_admin'):
+        flash('Cart ကြည့်ရန်နှင့် ဝယ်ယူရန် Customer Account ဖြင့် Login ဝင်ပေးပါ။', 'warning')
+        return redirect(url_for('auth'))
     if not session.get("entered_site"):
-        return redirect(url_for("home"))
+        session["entered_site"] = True
 
     cart_items = []
     subtotal = 0
@@ -495,6 +552,8 @@ def view_cart():
                 cart_items.append({
                     'product': prod,
                     'size': ci.size,
+                    'bust': ci.bust, 'left_bust': ci.left_bust, 'right_bust': ci.right_bust, 'waist': ci.waist, 'hip': ci.hip,
+                    'length': ci.length, 'shoulder': ci.shoulder, 'sleeve_length': ci.sleeve_length,
                     'quantity': ci.quantity,
                     'price': unit_price,
                     'subtotal': line_total
@@ -510,6 +569,8 @@ def view_cart():
                 cart_items.append({
                     'product': prod,
                     'size': item['size'],
+                    'bust': item.get('bust'), 'left_bust': item.get('left_bust'), 'right_bust': item.get('right_bust'), 'waist': item.get('waist'), 'hip': item.get('hip'),
+                    'length': item.get('length'), 'shoulder': item.get('shoulder'), 'sleeve_length': item.get('sleeve_length'),
                     'quantity': item['quantity'],
                     'price': unit_price,
                     'subtotal': line_total
@@ -571,11 +632,15 @@ def validate_real_address(region, township, detail_address):
 
 @app.route('/checkout', methods=['POST'])
 def checkout():
-    if 'user_id' not in session:
-        flash('ဝယ်ယူရန် Login အရင်ဝင်ပါ။', 'warning')
+    if 'user_id' not in session or session.get('is_admin'):
+        flash('ဝယ်ယူရန် Customer Account ဖြင့် Login အရင်ဝင်ပါ။', 'warning')
         return redirect(url_for('auth'))
 
     user = db.session.get(User, session['user_id'])
+    if user is None or user.is_admin:
+        session.pop('user_id', None)
+        flash('Customer Account ဖြင့် Login ပြန်ဝင်ပေးပါ။', 'warning')
+        return redirect(url_for('auth'))
     db_cart_items = CartItem.query.filter_by(user_id=user.id).order_by(CartItem.id.asc()).all()
     if not db_cart_items:
         return redirect(url_for('index'))
@@ -603,18 +668,18 @@ def checkout():
 
     for ci in db_cart_items:
         prod = ci.product
-        variant = ProductVariant.query.filter_by(product_id=prod.id, size=ci.size).first() if prod else None
-        if prod and variant and variant.stock >= ci.quantity:
+        variant = ProductVariant.query.filter_by(product_id=prod.id, size=ci.size).first() if prod and ci.size != 'Custom' else None
+        if prod and ((ci.size == 'Custom') or (variant and variant.stock >= ci.quantity)):
             unit_price = prod.discount_price if prod.discount_price else prod.price
             subtotal += unit_price * ci.quantity
-            prepared_items.append((prod, variant, ci.size, ci.quantity, unit_price))
+            prepared_items.append((prod, variant, ci.size, ci.quantity, unit_price, ci))
 
     if not prepared_items:
         flash('Stock မလုံလောက်သောကြောင့် ဝယ်ယူမှု မအောင်မြင်ပါ။', 'danger')
         return redirect(url_for('view_cart'))
 
     unit_prices = []
-    for prod, variant, size, qty, unit_price in prepared_items:
+    for prod, variant, size, qty, unit_price, ci in prepared_items:
         unit_prices.extend([unit_price] * qty)
 
     discount_pct, discount_amt, final_total = calculate_order_discount(user.customer_group, subtotal)
@@ -638,12 +703,15 @@ def checkout():
     db.session.add(order)
     db.session.flush()
 
-    for prod, variant, size, qty, unit_price in prepared_items:
-        variant.stock -= qty
+    for prod, variant, size, qty, unit_price, ci in prepared_items:
+        if variant:
+            variant.stock -= qty
         db.session.add(OrderItem(
             order_id=order.id,
             product_id=prod.id,
             size=size,
+            bust=ci.bust, left_bust=ci.left_bust, right_bust=ci.right_bust, waist=ci.waist, hip=ci.hip, length=ci.length,
+            shoulder=ci.shoulder, sleeve_length=ci.sleeve_length,
             quantity=qty,
             price=unit_price
         ))
@@ -666,6 +734,8 @@ def checkout():
 
 @app.route('/orders')
 def order_history():
+    if session.get('is_admin'):
+        return redirect(url_for('admin_dashboard'))
     if 'user_id' not in session:
         return redirect(url_for('auth'))
     current_user = get_current_user()
@@ -774,7 +844,8 @@ def auth():
 
             try:
                 send_register_otp_email(reg_email, otp_code)
-            except Exception:
+            except  Exception as e:
+                print (f"[ERROR] Register OTP send failed for  {reg_email}: {e}")
                 session.pop('pending_register', None)
                 flash('OTP ပို့မရပါ။ Gmail လိပ်စာ မှန်ကန်မှုရှိမရှိ စစ်ဆေးပါ။', 'danger')
                 return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
@@ -822,120 +893,67 @@ def auth():
     return render_template('login.html', mode=mode, current_user=get_current_user())
 
 
-def _send_resend_mail(to_email, subject, text_body):
-    api_key = os.environ.get("RESEND_API_KEY", "").strip()
-    sender = os.environ.get("FROM_EMAIL", ADMIN_EMAIL).strip()
-    if not api_key or not to_email:
-        return False
-
-    payload = {
-        "from": sender,
-        "to": [to_email],
-        "subject": subject,
-        "text": text_body,
-    }
-    req = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return 200 <= resp.status < 300
-    except Exception as e:
-        print("Resend error:", e)
-        return False
-
-# def send_abandoned_cart_email(to_email, customer_name, item_names):
-#     body = f"Hello {customer_name},\n\nYou left these items in your cart: {item_names}"
-#     return _send_resend_mail(to_email, "Complete your cart", body)
-def _send_gmail_smtp(to_email, subject, body):
-    sender = os.environ.get("ADMIN_EMAIL")
-    app_password = os.environ.get("ADMIN_APP_PASSWORD")
-    if not sender or not app_password:
-        return False
-
-    msg = EmailMessage()
-    msg["From"] = sender
-    msg["To"] = to_email
-    msg["Subject"] = subject
-    msg.set_content(body)
-
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
-            server.login(sender, app_password)
-            server.send_message(msg)
-        return True
-    except Exception as e:
-        print("Gmail SMTP error:", e, flush=True)
-        return False
-
 def send_abandoned_cart_email(to_email, customer_name, item_names):
-    subject = "Complete your cart"
-    body = (
-        f"Hello {customer_name},\n\n"
-        f"You left these items in your cart: {item_names}"
-    )
-    if _send_resend_mail(to_email, subject, body):
-        return True
-    return _send_gmail_smtp(to_email, subject, body)
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = f"kay kay online shop <{ADMIN_EMAIL}>"
+        msg['To'] = to_email
+        msg['Subject'] = "ဈေးဝယ်ဖို့ မေ့နေပြီလား?"
+
+        body = (
+            f"မင်္ဂလာပါ {customer_name}၊\n\n"
+            "kay kay online shop Myanmar traditional dress fashion ဆိုင်ကပါ "
+            "မင်းဝယ်ဖို့လုပ်ထားပြီ မေ့နေတဲ့ dressတွေရှိနေတယ်လေ\n\n"
+            f"သင်ရွေးချယ်ထားသော ပစ္စည်းများ: {', '.join(item_names)}\n"
+            "အခုပဲ Website သို့ ပြန်ဝင်ပြီး အော်ဒါတင်နိုင်ပါပြီရှင်။"
+        )
+        msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
+        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
+        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"[INFO] Abandoned cart email sent to {to_email}")
+    except Exception as e:
+        print(f"[ERROR] Failed to send email to {to_email}: {e}")
+
+
 def send_register_otp_email(to_email, otp_code):
-    body = f"Your verification OTP code is: {otp_code}"
-    return _send_resend_mail(to_email, "Your OTP Code", body)
+    try:
+        msg = MIMEMultipart()
+        msg['From'] = f"kay kay online shopping <{ADMIN_EMAIL}>"
+        msg['To'] = to_email
+        msg['Subject'] = "kay kay online shopping - Account Verification OTP"
+
+        body = (
+            f"မင်္ဂလာပါ\n\n"
+            f"Customer အကောင့် Register လုပ်ရန် OTP ကုဒ်မှာ:\n"
+            f"OTP: {otp_code}\n\n"
+            f"ဤကုဒ်ကို ၅ မိနစ်အတွင်း ပြန်ထည့်သွင်းပေးပါ။"
+        )
+        msg.attach(MIMEText(body, 'plain', 'utf-8'))
+
+        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
+        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+        server.send_message(msg)
+        server.quit()
+        print(f"[INFO] Register OTP email sent to {to_email}")
+    except Exception as e:
+        print(f"[ERROR] Failed to send OTP email to {to_email}: {e}")
+        raise
 
 
-# def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
-#     def _send_later():
-#         try:
-#             send_abandoned_cart_email(to_email, customer_name, item_names)
-#         except Exception as e:
-#             print("Cart reminder error:", e)
-
-#     timer = threading.Timer(300, _send_later)
-#     timer.daemon = True
-#     timer.start()   
-# @app.route('/logout')
-# def logout():
-#     user_id = session.get('user_id')
-#     is_admin = session.get('is_admin')
-
-#     if user_id and not is_admin:
-#         db_cart_items = CartItem.query.filter_by(user_id=user_id).all()
-#         if db_cart_items:
-#             user = db.session.get(User, user_id)
-#             if user and user.email:
-#                 item_names = [
-#                     ci.product.name if ci.product else 'Myanmar Traditional Dress'
-#                     for ci in db_cart_items
-#                 ]
-#                 schedule_cart_reminder(
-#                     user_id=user.id,
-#                     to_email=user.email,
-#                     customer_name=user.name,
-#                     item_names=item_names,
-#                     logout_time=datetime.now()
-#                 )
-#     session.pop('user_id', None)
-#     session.pop('is_admin', None)
-#     session.pop('role', None)
-#     session.pop('cart', None)
-#     flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
-#     return redirect(url_for('home'))
 def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
-    def _send_later():
-        try:
-            print(f"[CART_REMINDER_RUN] user={user_id} to={to_email} items={item_names}", flush=True)
-            ok = send_abandoned_cart_email(to_email, customer_name, item_names)
-            print(f"[CART_REMINDER_RESULT] user={user_id} ok={ok}", flush=True)
-        except Exception as e:
-            print("Cart reminder error:", e, flush=True)
+    def check_and_send():
+        with app.app_context():
+            recent_order = Order.query.filter(
+                Order.user_id == user_id,
+                Order.created_at >= logout_time
+            ).first()
+            if not recent_order:
+                send_abandoned_cart_email(to_email, customer_name, item_names)
 
-    # စမ်းသပ်ချိန် ခဏ 5 သုံးပြီး အလုပ်လုပ်ရင် 300 ပြန်ပြောင်းပါ
-    timer = threading.Timer(5, _send_later)
+    timer = threading.Timer(300, check_and_send)
     timer.daemon = True
     timer.start()
 
@@ -954,37 +972,22 @@ def logout():
                     ci.product.name if ci.product else 'Myanmar Traditional Dress'
                     for ci in db_cart_items
                 ]
-                print(f"[CART_REMINDER_QUEUED] user={user.id} email={user.email} count={len(item_names)}", flush=True)
                 schedule_cart_reminder(
                     user_id=user.id,
                     to_email=user.email,
                     customer_name=user.name,
                     item_names=item_names,
-                    logout_time=datetime.now(),
+                    logout_time=datetime.now()
                 )
 
     session.pop('user_id', None)
     session.pop('is_admin', None)
     session.pop('role', None)
-    session.pop('cart', None)
+    # session.pop('cart', None)
     flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
     return redirect(url_for('home'))
-def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
-    def _send_later():
-        try:
-            print(
-                f"[CART_REMINDER_RUN] user={user_id} to={to_email} items={item_names}",
-                flush=True,
-            )
-            ok = send_abandoned_cart_email(to_email, customer_name, item_names)
-            print(f"[CART_REMINDER_RESULT] user={user_id} ok={ok}", flush=True)
-        except Exception as e:
-            print("Cart reminder error:", e, flush=True)
 
-    # စမ်းသပ်ချိန် ခဏ 5 သုံးပြီး အလုပ်လုပ်ရင် 300 ပြန်ပြောင်းပါ
-    timer = threading.Timer(5, _send_later)
-    timer.daemon = True
-    timer.start()
+
 # ================= 4. ADMIN SIDE FLOW =================
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
@@ -1280,9 +1283,12 @@ def edit_product(prod_id):
 def update_stock(variant_id):
     if session.get('is_admin'):
         variant = ProductVariant.query.get_or_404(variant_id)
-        variant.stock = int(request.form.get('stock', 0))
+        variant.stock = max(0, int(request.form.get('stock', 0)))
+        variant.weight_range = (request.form.get('weight_range') or '').strip() or None
+        for field in ('bust', 'waist', 'hip', 'left_cup', 'right_cup'):
+            setattr(variant, field, (request.form.get(field) or '').strip() or None)
         db.session.commit()
-        flash(f"{variant.product.name} ({variant.size}) Stock ပြင်ဆင်ပြီးပါပြီ။", 'success')
+        flash(f"{variant.product.name} ({variant.size}) Stock နှင့် Size Information ပြင်ဆင်ပြီးပါပြီ။", 'success')
     return redirect(url_for('admin_dashboard') + '#stock-section')
 
 
@@ -1304,4 +1310,17 @@ def order_status(order_id):
 if __name__ == '__main__':
     with app.app_context():
         db.create_all()
+        # Backward-compatible additive migration; existing data is preserved.
+        from sqlalchemy import inspect, text
+        inspector = inspect(db.engine)
+        for table in ('cart_item', 'order_item'):
+            existing = {col['name'] for col in inspector.get_columns(table)}
+            for col in ('bust', 'left_bust', 'right_bust', 'waist', 'hip', 'length', 'shoulder', 'sleeve_length'):
+                if col not in existing:
+                    db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {col} VARCHAR(20)'))
+        variant_cols = {col['name'] for col in inspect(db.engine).get_columns('product_variant')}
+        for col in ('weight_range', 'bust', 'waist', 'hip', 'left_cup', 'right_cup'):
+            if col not in variant_cols:
+                db.session.execute(text(f'ALTER TABLE product_variant ADD COLUMN {col} VARCHAR(40)'))
+        db.session.commit()
     app.run(debug=True)
