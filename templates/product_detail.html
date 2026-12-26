@@ -1,56 +1,90 @@
 {% extends 'base.html' %}
+{% from '_boutique.html' import product_image, price %}
+{% block title %}{{ product.name }} — Kay Kay Online Shopping{% endblock %}
 {% block content %}
-<div class="boutique-card p-4 shadow-sm">
-    <div class="row g-4 align-items-center">
-        <div class="col-md-5">
-          <!--  <img src="/static/uploads/{{ product.image }}" class="img-fluid rounded-3 w-100" style="max-height:420px; object-fit:cover;" onerror="this.src='https://via.placeholder.com/400x400?text=Boutique'">-->
-            <img src="{{ url_for('static', filename='uploads/' ~ product.image) }}"
-     alt="{{ product.name }}"
-     class="img-fluid rounded-3"
-     style="width: 100%; height: auto; max-height: none; object-fit: contain;">
-        </div>
-        <div class="col-md-7">
-            <span class="badge bg-secondary mb-2">{{ product.category.name if product.category else 'Product' }}</span>
-            <h3 class="fw-bold">{{ product.name }}</h3>
-            <h4 class="text-danger fw-bold my-2">{{ "{:,}".format(product.discount_price if product.discount_price else product.price) }} Ks</h4>
-
-            <div class="row my-3 small">
-                <div class="col-6 mb-1"><b>Fabric:</b> {{ product.fabric }}</div>
-                <div class="col-6 mb-1"><b>Color:</b> {{ product.color }}</div>
-                <div class="col-6 mb-1"><b>Pattern:</b> {{ product.pattern }}</div>
-                <div class="col-6 mb-1"><b>Occasion:</b> {{ product.occasion }}</div>
-            </div>
-
-            <p class="text-muted">{{ product.description }}</p>
-
-            <form action="/add_to_cart/{{ product.id }}" method="POST" class="mt-3">
-                <label class="form-label fw-semibold">Size ရွေးချယ်ပါ</label>
-                <select name="size" class="form-select mb-3" style="max-width: 260px;" required>
-                    {% for v in product.variants %}
-                        <option value="{{ v.size }}" {% if v.stock == 0 %}disabled{% endif %}>
-                            {{ v.size }} — {% if v.stock > 0 %}လက်ကျန် {{ v.stock }} ထည်{% else %}Stock ကုန်ပါပြီ{% endif %}
-                        </option>
-                    {% endfor %}
-                </select>
-                    {% if product.side_style %}
-                    <div class="mb-3" style="max-width: 260px;">
-                        <label class="form-label fw-semibold">ဘယ်ဖုံး / ညာဖုံး ရွေးချယ်ပါ</label>
-                        <select name="side_style" class="form-select">
-                            {% for s in product.side_style.replace('၊', ',').split(',') %}
-                                {% if s.strip() %}
-                                    <option value="{{ s.strip() }}">{{ s.strip() }}</option>
-                                {% endif %}
-                            {% endfor %}
-                        </select>
-                    </div>
-                    {% endif %}
-
-                <label class="form-label fw-semibold">Quantity</label>
-                <input type="number" name="quantity" value="1" min="1" class="form-control mb-3" style="max-width: 140px;">
-
-                <button type="submit" class="btn btn-maroon px-4 py-2">Add to Cart</button>
-            </form>
-        </div>
-    </div>
-</div>
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('index') }}">Shop</a>
+  {% if product.category %}
+    {{ icon('right') }}
+    <a href="{{ url_for('index', category=product.category_id) }}">{{ product.category.name }}</a>
+  {% endif %}
+  {{ icon('right') }} <span>{{ product.name }}</span>
+</nav>
+<article class="product-detail">
+  <div class="detail-photo">{{ product_image(product, false) }}</div>
+  <div class="detail-info">
+    {% if product.category %}<div class="eyebrow">{{ product.category.name }}</div>{% endif %}
+    <h1 class="page-title">{{ product.name }}</h1>
+    {{ price(product) }}
+    {% if product.description %}<p class="description" lang="my">{{ product.description }}</p>{% endif %}
+    <dl>
+      {% for label, value in [('Fabric', product.fabric), ('Color', product.color), ('Pattern', product.pattern), ('Occasion', product.occasion)] if value %}
+        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% set available = product.variants | selectattr('stock') | selectattr('stock', 'gt', 0) | list %}
+    {% if session.get('is_admin') %}
+      <div class="border rounded-3 p-3 mt-3">
+        <h2 class="h6">Product details (Admin view)</h2>
+        <p class="small text-muted mb-2">Customer purchase controls are hidden in the Admin view.</p>
+        {% if product.variants %}
+          <div class="d-flex flex-wrap gap-2">
+            {% for v in product.variants %}
+              <span class="badge bg-light text-dark border">{{ v.size }} · {{ v.stock or 0 }} left</span>
+            {% endfor %}
+          </div>
+        {% else %}<span class="small text-muted">No size variants</span>{% endif %}
+      </div>
+    {% elif available %}
+    <section class="border rounded-3 p-3 my-3" aria-label="Size information">
+      <h2 class="h6 fw-bold mb-3">Size Information (အရွယ်အစား အချက်အလက်)</h2>
+      <div class="d-grid gap-2">
+        {% for v in product.variants %}
+        <details class="size-info-dropdown border rounded-2 p-2">
+          <summary class="fw-semibold py-1">{{ v.size }} Size အချက်အလက် ကြည့်ရန်</summary>
+          <div class="table-responsive mt-2">
+            <table class="table table-sm table-bordered align-middle mb-0">
+              <tbody>
+                <tr><th>Weight (lb)</th><td>{{ v.weight_range or 'မသတ်မှတ်ရသေး' }}</td></tr>
+                <tr><th>ရင် (Bust)</th><td>{{ v.bust or '—' }} inch</td></tr>
+                <tr><th>ခါး (Waist)</th><td>{{ v.waist or '—' }} inch</td></tr>
+                <tr><th>တင် (Hip)</th><td>{{ v.hip or '—' }} inch</td></tr>
+                <tr><th>ဘယ်ဖုံး (Left Cup)</th><td>{{ v.left_cup or '—' }} inch</td></tr>
+                <tr><th>ညာဖုံး (Right Cup)</th><td>{{ v.right_cup or '—' }} inch</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+        {% endfor %}
+      </div>
+      <p class="small text-muted mt-2 mb-0">Size တစ်ခုချင်းစီကို နှိပ်မှ အချက်အလက် ပေါ်လာပါမည်။ အတိုင်းအတာများကို လက်မ (inch) ဖြင့် ဖော်ပြထားသည်။</p>
+    </section>
+    <form method="post" action="{{ url_for('add_to_cart', product_id=product.id) }}">
+      <fieldset class="sizes" id="readySizeOptions">
+        <legend>Ready-made Size <span lang="my">ရွေးချယ်ပါ</span></legend>
+        {% for v in product.variants %}
+          <input type="radio" name="size" id="size-{{ v.id }}" class="visually-hidden" value="{{ v.size }}"
+                 {% if v == available[0] %}checked{% endif %} {% if not v.stock or v.stock < 1 %}disabled{% endif %} required>
+          <label for="size-{{ v.id }}">{{ v.size }}<small>{{ (v.stock|string ~ ' left') if v.stock else 'Sold out' }}</small></label>
+        {% endfor %}
+      </fieldset>
+      {% if product.side_style %}
+        <label class="form-label" for="side-style" lang="my">ဘယ်ဖုံး / ညာဖုံး ရွေးချယ်ပါ</label>
+        <select name="side_style" id="side-style" class="form-select mb-3">
+          {% for s in product.side_style.replace('၊', ',').split(',') if s.strip() %}
+          <option value="{{ s.strip() }}">{{ s.strip() }}</option>
+          {% endfor %}
+        </select>
+      {% endif %}
+      <div class="buy-row">
+        <div><label for="quantity" class="form-label">Quantity</label><input id="quantity" type="number" name="quantity" value="1" min="1" class="form-control" required></div>
+        <button class="action-link" type="submit">{{ icon('bag') }} Add to Cart</button>
+      </div>
+    </form>
+    {% else %}
+      <p class="fw-semibold">Sold out</p>
+      <a class="text-link" href="{{ url_for('index') }}">Continue shopping {{ icon('arrow') }}</a>
+    {% endif %}
+  </div>
+</article>
 {% endblock %}
