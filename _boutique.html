@@ -1,0 +1,57 @@
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if name == 'search' %}<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>
+  {% elif name == 'user' %}<circle cx="12" cy="7.5" r="4.2"/><path d="M4 21c0-8.6 16-8.6 16 0"/>
+  {% elif name == 'bag' %}<path d="M4.5 7.5h15L21 21H3L4.5 7.5Z"/><path d="M8.5 9.5V6a3.5 3.5 0 0 1 7 0v3.5"/>
+  {% elif name == 'arrow' %}<path d="M2 12h19m-7-7 7 7-7 7"/>
+  {% elif name == 'right' %}<path d="m9 5 7 7-7 7"/>
+  {% elif name == 'left' %}<path d="m15 5-7 7 7 7"/>
+  {% elif name == 'down' %}<path d="m5 9 7 7 7-7"/>
+  {% elif name == 'menu' %}<path d="M2 5h20M2 12h20M2 19h15"/>
+  {% elif name == 'close' %}<path d="m5 5 14 14M5 19 19 5"/>
+  {% elif name == 'remove' %}<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>
+  {% endif %}
+</svg>
+{%- endmacro %}
+
+{% macro brand() -%}
+<a href="{{ url_for('home') }}" class="brand" aria-label="Kay Kay Online Shopping home">
+  <img src="{{ url_for('static', filename='images/lotus.svg') }}" width="50" height="44" alt="">
+  <span>Kay Kay<small>Online Shopping</small></span>
+</a>
+{%- endmacro %}
+
+{% macro product_image(p, lazy=true) -%}
+  {% set path = p.image if p.image and '/' in p.image else 'uploads/' ~ p.image %}
+  <img src="{{ url_for('static', filename=path if p.image else 'images/lotus.svg') }}" {% if not p.image %}class="image-fallback"{% endif %}
+       {% if lazy %}loading="lazy"{% endif %} alt="{{ p.name }}{% if p.color %}, {{ p.color }}{% endif %}"
+       onerror="this.onerror=null; this.src='{{ url_for('static', filename='images/lotus.svg') }}'; this.classList.add('image-fallback')">
+{%- endmacro %}
+
+{% macro price(p) -%}
+  <span class="price">{{ '{:,}'.format(p.discount_price or p.price or 0) }} Ks
+    {% if p.discount_price %}<del>{{ '{:,}'.format(p.price or 0) }} Ks</del>{% endif %}
+  </span>
+{%- endmacro %}
+
+{% macro product_grid(items) -%}
+<div class="product-grid">
+  {% for p in items %}
+    <a class="piece" href="{{ url_for('product_detail', id=p.id) }}">
+      <div class="piece-image">
+        {{ product_image(p) }}
+        {% if p.discount_price or p.is_hot %}
+          <span class="piece-label">{{ 'Sale' if p.discount_price else 'Popular' }}</span>
+        {% endif %}
+        <span class="piece-open">{% if session.get('is_admin') %}View detail{% else %}{{ icon('bag') }} Choose size{% endif %}</span>
+      </div>
+      <div class="piece-caption">
+        <span>{{ p.category.name if p.category else '' }}</span>
+        <h3>{{ p.name }}</h3>
+        {% if p.fabric or p.color %}<small>{{ [p.fabric, p.color] | select | join(' · ') }}</small>{% endif %}
+        {{ price(p) }}
+      </div>
+    </a>
+  {% endfor %}
+</div>
+{%- endmacro %}
