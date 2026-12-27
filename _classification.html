@@ -1,0 +1,14 @@
+{% macro fields(item=none) %}
+{% set gender = item.target_gender if item and (item.target_gender != 'Unisex' or item.confirmed_unisex) else '' %}
+<label class="small d-block">Product for
+<select name="target_gender" class="form-select" required>
+<option value="">Choose / စစ်ဆေးရန်</option>
+{% for g in ['Male','Female','Unisex','Unknown'] %}<option value="{{ g }}" {{ 'selected' if gender == g }}>{{ 'Unisex · နှစ်မျိုးလုံးဝတ်နိုင်ကြောင်း အတည်ပြုသည်' if g == 'Unisex' else g }}</option>{% endfor %}
+</select></label>
+<label class="small d-block mt-2">Garment type
+<select name="garment_type" class="form-select">
+{% for key,label in [('','Auto · အမျိုးအစားအလိုက်'),('shirt','Shirt / အင်္ကျီ'),('htamein','Htamein / ထမီ'),('longyi','Longyi / လုံချည်'),('dress','Dress / ဝတ်စုံ'),('set','Set / ဝမ်းဆက်'),('unknown','Other / မသတ်မှတ်ရသေး')] %}
+<option value="{{ key }}" {{ 'selected' if item and item.garment_type == key }}>{{ label }}</option>
+{% endfor %}
+</select></label>
+{% endmacro %}
