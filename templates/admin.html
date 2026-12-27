@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Dashboard — Kay Kay Online Shopping{% endblock %}
 {% block content %}
+{% from '_classification.html' import fields %}
 <style>
     .modern-tab-shell {
         background: #f4f5f7;
@@ -341,6 +342,13 @@
         <small class="text-muted d-block mb-3">
             Rule: VVIP (> 4,000,000 Ks ) • VIP (> 2,000,000 Ks ) • Normal (≥ 1,000,000 Ks) • New (< 1,000,000 Ks)
         </small>
+        <h3 class="checkout-title">Customer analysis · {{ (customer_segments.values()|first).Method if customer_segments else 'No data' }}</h3>
+        <p class="small">နောက်ဆုံးဝယ်ပြီး ရက်အရေအတွက်၊ ဝယ်ယူကြိမ်ရေနှင့် စုစုပေါင်းငွေကို တွက်ထားသည်။ ပယ်ဖျက်ထားသော အော်ဒါများ မပါပါ။ လျှော့ဈေးအဆင့် သီးခြားဖြစ်သည်။</p>
+        <div class="rfm-summary">
+        {% for label in ['VIP','Loyal','New/Occasional','At-Risk'] %}
+          <div>{{ label }}<b>{{ customer_segments.values()|selectattr('Segment','equalto',label)|list|length }}</b></div>
+        {% endfor %}
+        </div>
         <div class="table-responsive">
             <table class="table table-bordered align-middle small">
                 <thead class="table-light">
@@ -350,7 +358,7 @@
                         <th>Orders</th>
                         <th>Total Spent</th>
                         <th>Current Group</th>
-                        {% if customer_segments %}<th>RFM Segment</th>{% endif %}
+                        <th>Last order (days)</th><th>Frequency</th><th>Monetary (Ks)</th><th>RFM Segment</th>
                         <th>Manual Override</th>
                     </tr>
                 </thead>
@@ -366,13 +374,11 @@
                                 {{ c.customer_group }}
                             </span>
                         </td>
-                        {% if customer_segments %}
-                        <td>
-                            <span class="badge bg-light text-dark border">
-                                {{ customer_segments.get(c.name, '-') }}
-                            </span>
-                        </td>
-                        {% endif %}
+                {% set row = customer_segments.get(c.id) %}
+                        <td>{{ row.Recency if row else '—' }}</td>
+                        <td>{{ row.Frequency if row else 0 }}</td>
+                        <td>{{ "{:,.0f}".format(row.Monetary) if row else '—' }}</td>
+                        <td><strong>{{ row.Segment if row else 'No data' }}</strong></td>
                         <td>
                             <form action="/admin/customer_group/{{ c.id }}" method="POST" class="d-flex gap-1">
                                 <select name="customer_group" class="form-select form-select-sm" style="width:110px;">
@@ -458,7 +464,7 @@
                                          style="width: 42px; height: 42px; object-fit: cover; flex-shrink: 0;">
                                 {% endif %}
                                 <span>• {{ item.product.name if item.product else 'Item' }} ({{ item.size }}) x {{ item.quantity }}
-                                  {% if item.size == 'Custom' %}<div class="small text-muted">ရင် {{ item.bust }}″ · ဘယ်ဖုံး {{ item.left_bust }}″ · ညာဖုံး {{ item.right_bust }}″<br>ခါး {{ item.waist }}″ · တင် {{ item.hip }}″<br>အရှည် {{ item.length }}″ · ပခုံး {{ item.shoulder }}″ · လက် {{ item.sleeve_length }}″</div>{% endif %}
+                                  {% if item.size == 'Custom' %}<div class="small text-muted">ရင် {{ item.bust }}″<br>ခါး {{ item.waist }}″ · တင် {{ item.hip }}″<br>အရှည် {{ item.length }}″ · ပခုံး {{ item.shoulder }}″ · လက် {{ item.sleeve_length }}″</div>{% endif %}
                                 </span>
                             </div>
                             {% endfor %}
@@ -546,15 +552,12 @@
                 </select>
             </div>
 
+            <div class="col-md-3">{{ fields() }}</div>
             <div class="col-md-3"><input type="text" name="fabric" placeholder="Fabric Type" class="form-control"></div>
             <div class="col-md-3"><input type="text" name="color" placeholder="Color" class="form-control"></div>
             <div class="col-md-3"><input type="text" name="pattern" placeholder="Pattern" class="form-control"></div>
             <div class="col-md-3"><input type="text" name="occasion" placeholder="Occasion" class="form-control"></div>
             <div class="col-md-12"><input type="text" name="description" placeholder="Description" class="form-control"></div>
-            <div class="col-md-6">
-                <label class="form-label small fw-semibold">ဘယ်ဖုံး / ညာဖုံး</label>
-                <input type="text" name="side_cover" class="form-control" placeholder="ဥပမာ - ဘယ်ဖုံး၊ ညာဖုံး">
-            </div>
             <div class="col-md-3"><label class="small">Size S Stock</label><input type="number" name="stock_S" class="form-control" value="5"></div>
             <div class="col-md-3"><label class="small">Size M Stock</label><input type="number" name="stock_M" class="form-control" value="10"></div>
             <div class="col-md-3"><label class="small">Size L Stock</label><input type="number" name="stock_L" class="form-control" value="10"></div>
@@ -619,8 +622,7 @@
                                         <div class="col-6"><label class="small">ရင် (inch)</label><input name="bust" value="{{ v.bust or '' }}" class="form-control form-control-sm" placeholder="ရင်"></div>
                                         <div class="col-6"><label class="small">ခါး (inch)</label><input name="waist" value="{{ v.waist or '' }}" class="form-control form-control-sm" placeholder="ခါး"></div>
                                         <div class="col-6"><label class="small">တင် (inch)</label><input name="hip" value="{{ v.hip or '' }}" class="form-control form-control-sm" placeholder="တင်"></div>
-                                        <div class="col-6"><label class="small">ဘယ်ဖုံး (inch)</label><input name="left_cup" value="{{ v.left_cup or '' }}" class="form-control form-control-sm" placeholder="ဘယ်ဖုံး"></div>
-                                        <div class="col-6"><label class="small">ညာဖုံး (inch)</label><input name="right_cup" value="{{ v.right_cup or '' }}" class="form-control form-control-sm" placeholder="ညာဖုံး"></div>
+                                        <div class="col-6"><label class="small">ပခုံးအကျယ် (inch)</label><input name="shoulder" value="{{ v.shoulder or '' }}" class="form-control form-control-sm" placeholder="ပခုံးအကျယ်"></div>
                                     </div>
                                     <button class="btn btn-sm btn-outline-primary mt-2 w-100">Save Size Information</button>
                                 </details>
@@ -652,6 +654,7 @@
                                             {% endfor %}
                                         </select>
                                     </div>
+                                    <div class="col-md-6">{{ fields(p) }}</div>
                                     <div class="col-md-6"><label class="small">Fabric</label><input type="text" name="fabric" value="{{ p.fabric }}" class="form-control"></div>
                                     <div class="col-md-6"><label class="small">Color</label><input type="text" name="color" value="{{ p.color }}" class="form-control"></div>
                                     <div class="col-md-6"><label class="small">Pattern</label><input type="text" name="pattern" value="{{ p.pattern }}" class="form-control"></div>
