@@ -1,33 +1,21 @@
-"""Storefront eligibility rules for Shwe Pyi Fashion.
+"""Product-type matching shared by the storefront and recommendation engine.
 
-This is deliberately non-destructive: excluded products remain in the database
-and in the admin product manager, but are hidden from customer-facing listings,
-cart actions and recommendations until their details are corrected.
+Products are grouped by garment type. Different colors, fabrics and patterns
+remain eligible within the same type. Other category collections stay separate.
 """
 
-import re
-
-# Clear non-shirt product terms. Add project-specific terms here when needed.
-_NON_SHIRT_TERMS = (
-    "dress", "gown", "skirt", "longyi", "sarong", "htamein",
-    "ဂါဝန်", "ထမီ", "လုံချည်",
-)
+from ml_engine import get_product_type_key
 
 
-def is_traditional_shirt_product(product):
-    """Return False only when product name/category clearly identifies non-shirts.
-
-    This conservative deny-list avoids hiding products with generic names while
-    excluding records such as Product 12 ("myanmar dress").
-    """
-    name = str(getattr(product, "name", "") or "").casefold()
-    category_obj = getattr(product, "category", None)
-    category_name = str(getattr(category_obj, "name", "") or "").casefold()
-    text = f"{name} {category_name}"
-    normalized = re.sub(r"\s+", " ", text).strip()
-    return not any(term.casefold() in normalized for term in _NON_SHIRT_TERMS)
+def filter_by_product_types(products, allowed_types=None):
+    """Filter products to purchased garment types; None/empty means no restriction."""
+    if not allowed_types:
+        return list(products)
+    allowed = set(allowed_types)
+    return [product for product in products if get_product_type_key(product) in allowed]
 
 
-def filter_traditional_shirts(products):
-    """Filter an iterable without changing the original database records."""
-    return [product for product in products if is_traditional_shirt_product(product)]
+def is_same_product_type(product, reference_products):
+    """True when product matches at least one previously purchased product type."""
+    allowed = {get_product_type_key(item) for item in reference_products}
+    return not allowed or get_product_type_key(product) in allowed
