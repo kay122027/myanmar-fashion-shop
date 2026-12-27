@@ -28,9 +28,8 @@
           <strong>{{ item.product.name if item.product else 'Item' }}</strong>
           <small>{% if item.size == 'Custom' %}Custom Size · ကိုယ်တိုင်းအတိုင်း{% else %}Size {{ item.size }}{% endif %} · Qty {{ item.quantity }}</small>
           {% if item.size == 'Custom' %}
-          <small>ရင် {{ item.bust }}″ · ဘယ်ဖုံး {{ item.left_bust }}″ · ညာဖုံး {{ item.right_bust }}″</small>
-            <small>ခါး {{ item.waist }}″ · တင် {{ item.hip }}″</small>
-          <small>အရှည် {{ item.length }}″ · ပခုံး {{ item.shoulder }}″ · လက် {{ item.sleeve_length }}″</small>
+          <small>ရင် {{ item.bust or '—' }}″ · ခါး {{ item.waist or '—' }}″ · တင် {{ item.hip or '—' }}″</small>
+                      <small>အရှည် {{ item.length }}″ · ပခုံးအကျယ် {{ item.shoulder }}″ · လက် {{ item.sleeve_length }}″</small>
           {% endif %}
         </div>
         {% set unit_price = item.price if item.price is not none else (item.product.price if item.product else 0) %}
