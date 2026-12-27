@@ -17,11 +17,11 @@
       {% if user_group == 'VVIP' %}
         ၅ ထည်ဝယ် ၁ ထည် အခမဲ့ ရရှိပါမည်။
       {% elif user_group == 'VIP' %}
-        ၃ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>10% OFF</b> ရရှိပါမည်။
+        ၃ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>15% OFF</b> ရရှိပါမည်။
       {% elif user_group == 'Normal' %}
-        ၂ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>5% OFF</b> ရရှိပါမည်။
+        ၂ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>10% OFF</b> ရရှိပါမည်။
       {% else %}
-        ကြိုဆိုသောအားဖြင့် ဝယ်ယူမှုတိုင်း <b>3% OFF</b> ရရှိပါမည်။
+        ကြိုဆိုသောအားဖြင့် ဝယ်ယူမှုတိုင်း <b>5% OFF</b> ရရှိပါမည်။
       {% endif %}
     </p>
     <p>စုစုပေါင်းဝယ်ယူငွေ <b>{{ "{:,}".format(current_user.total_spent or 0) }} Ks</b> ({{ current_user.order_count }} ကြိမ်)</p>
@@ -49,8 +49,8 @@
   <h1 class="page-title">{{ 'Search results' if search_q else 'New Arrivals' if newest else 'The Collection' }}</h1>
   <form class="catalog-search" method="get" action="{{ url_for('index') }}" role="search">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
-    <input type="search" name="q" value="{{ search_q }}" placeholder="Search the collection" aria-label="Search the collection">
-    <button class="icon-button" type="submit" aria-label="Search collection">{{ icon('search') }}</button>
+    
+    
     <select name="sort" class="form-select" aria-label="Sort products" onchange="this.form.requestSubmit()">
       {% for key, title in [('', 'Featured'), ('newest', 'Newest first'), ('price-low', 'Price, low to high'), ('price-high', 'Price, high to low')] %}
         <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ title }}</option>
@@ -65,13 +65,29 @@
      {% if category == c.id|string %}aria-current="true"{% endif %}>{{ c.name }}</a>
   {% endfor %}
 </nav>
+{% if browse_all and (popular_items or group_matched_items or rec_items) %}
+<div id="picks">
+  {% for title, items in [('Popular Products', popular_items), ('Selected for You', group_matched_items), ('Customers Also Love', rec_items)] if items %}
+  <section class="home-section" aria-labelledby="pick-heading-{{ loop.index }}">
+    <div class="section-heading">
+      <h2 id="pick-heading-{{ loop.index }}">{{ title }}</h2>
+      {% if title == 'Popular Products' %}<span class="small" lang="my">Customer အားလုံး၏ ဝယ်ယူမှုအရ လူကြိုက်အများဆုံး</span>{% elif title == 'Customers Also Love' %}<span class="small" lang="my">Customer အားလုံး၏ ဝယ်ယူမှုပုံစံ + လူကြိုက်များမှုအပေါ် အခြေခံထားသည် · အမျိုးသမီးဝတ်၊ အမျိုးသားဝတ်နှင့် Unisex</span>{% endif %}
+    </div>
+    {{ product_grid(items, ordered_ids, pending_ids) if title == 'Selected for You' else product_grid(items, units=shirt_units if title == 'Customers Also Love' else none) }}
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
 <section id="catalog" aria-label="Products">
+  {% if browse_all and (popular_items or group_matched_items or rec_items) %}
+    <div class="section-heading mt-5"><h2>All Products</h2></div>
+  {% endif %}
   <div class="result-count">
     <span>{{ products|length }} {{ 'piece' if products|length == 1 else 'pieces' }}{% if search_q %} for “{{ search_q }}”{% endif %}</span>
     {% if search_q or category %}
       <a href="{{ url_for('index') }}">Clear filters {{ icon('close') }}</a>
     {% elif browse_all and (group_matched_items or rec_items) %}
-      <a href="#picks">Picks for you {{ icon('down') }}</a>
+      <a href="#picks">Picks for you ↑</a>
     {% endif %}
   </div>
   {% if products %}
@@ -86,22 +102,6 @@
   {% endif %}
 </section>
 
-{% if browse_all %}
-<div id="picks">
-  {% if group_matched_items %}
-    <section class="home-section">
-      <div class="section-heading"><h2>Selected for You</h2><span class="small">{{ user_group }} members</span></div>
-      {{ product_grid(group_matched_items) }}
-    </section>
-  {% endif %}
-  {% if rec_items %}
-    <section class="home-section">
-      <div class="section-heading"><h2>Customers Also Love</h2></div>
-      {{ product_grid(rec_items) }}
-    </section>
-  {% endif %}
-</div>
-{% endif %}
 {% if low_stock_alerts %}
 <section class="home-section">
   <div class="section-heading"><h2>Last Few Pieces</h2></div>
