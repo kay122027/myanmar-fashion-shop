@@ -1,7 +1,10 @@
 import smtplib
 import threading
 import os
-import random
+import secrets
+import hashlib
+import hmac
+import time
 import uuid
 import re
 from datetime import datetime, date
@@ -13,14 +16,22 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from ml_engine import get_recommendations_and_segments
+from ml_engine import (get_recommendations_and_segments, _order_is_usable,
+                       customers_also_love, get_customers_also_love, get_hybrid_customers_also_love, get_available_products)
 
 app = Flask(__name__)
+
+# Credentials intentionally remain in this source file, as requested.
 ADMIN_EMAIL = "kayzinmyat631@gmail.com"
 ADMIN_APP_PASSWORD = "zryrjmciakpiprcj"
-app.secret_key = 'myanmar_boutique_secret_key'
+app.secret_key =  'myanmar_boutique_secret_key'
+
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///shop.db'
 app.config['UPLOAD_FOLDER'] = 'static/uploads'
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('HTTPS_ENABLED', '').strip() == '1'
+app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 24 * 7
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
 db = SQLAlchemy(app)
@@ -34,6 +45,7 @@ class User(db.Model):
     password = db.Column(db.String(225))
     is_admin = db.Column(db.Boolean, default=False)
     customer_group = db.Column(db.String(20), default='New')  # New, Normal, VIP, VVIP
+    gender = db.Column(db.String(20), nullable=True)  # Male, Female; required for customer recommendations
     total_spent = db.Column(db.Integer, default=0)
     order_count = db.Column(db.Integer, default=0)
 
@@ -58,6 +70,9 @@ class Product(db.Model):
     image = db.Column(db.String(200))
     is_hot = db.Column(db.Boolean, default=False)
     target_group = db.Column(db.String(20), default='All')  # All, VVIP, VIP, Normal, New
+    confirmed_unisex = db.Column(db.Boolean, default=False)
+    garment_type = db.Column(db.String(30))
+    target_gender = db.Column(db.String(20), default='Unknown')  # Male, Female, Unisex
     discount_price = db.Column(db.Integer, nullable=True)
     category = db.relationship('Category', backref='products')
     variants = db.relationship('ProductVariant', backref='product', cascade="all, delete-orphan")
@@ -75,6 +90,7 @@ class ProductVariant(db.Model):
     hip = db.Column(db.String(20), nullable=True)
     left_cup = db.Column(db.String(20), nullable=True)
     right_cup = db.Column(db.String(20), nullable=True)
+    shoulder = db.Column(db.String(20), nullable=True)  # Ready-made shoulder width in inches
 
 
 class Order(db.Model):
@@ -133,6 +149,10 @@ class CartItem(db.Model):
 
 
 # ================= HELPER FUNCTIONS (GROUP & DISCOUNT LOGIC) =================
+def active_order_filter():
+    return db.func.lower(db.func.trim(db.func.coalesce(Order.status, ''))).notin_(['cancelled', 'canceled'])
+
+
 def sync_customer_group(user):
     """
     ဝယ်ယူမှုအကြိမ်ရေ နဲ့ စုစုပေါင်းသုံးငွေပေါ်မူတည်ပြီး User Group ကို Auto သတ်မှတ်သည်။
@@ -141,7 +161,7 @@ def sync_customer_group(user):
     - Normal: 1,000,000 Ks (၁၀ သိန်း) အထက်
     - New: ကျန်ရှိသူများ
     """
-    valid_orders = Order.query.filter(Order.user_id == user.id, Order.status != 'Cancelled').all()
+    valid_orders = Order.query.filter(Order.user_id == user.id, active_order_filter()).all()
     order_cnt = len(valid_orders)
     spent_sum = sum(o.total_amount or 0 for o in valid_orders)
 
@@ -161,17 +181,17 @@ def sync_customer_group(user):
 def calculate_order_discount(customer_group, order_subtotal):
     """
     Customer Group နဲ့ ယခု Order တန်ဖိုးပေါ်မူတည်ပြီး Discount % တွက်ချက်သည်။
-    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 10% off
-    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 5% off
-    - New: 3% off (marketing)
+    - VIP: 300,000 Ks (၃ သိန်း) အထက်ဆို 15% off
+    - Normal: 200,000 Ks (၂ သိန်း) အထက်ဆို 10% off
+    - New: 5% off (marketing)
     """
     discount_pct = 0
     if customer_group == 'VIP' and order_subtotal >= 300000:
-        discount_pct = 10
+        discount_pct = 15
     elif customer_group == 'Normal' and order_subtotal >= 200000:
-        discount_pct = 5
+        discount_pct = 10
     elif customer_group == 'New':
-        discount_pct = 3
+        discount_pct = 5
 
     discount_amt = int(order_subtotal * discount_pct / 100)
     final_total = order_subtotal - discount_amt
@@ -237,8 +257,16 @@ def index():
     user_group = current_user.customer_group if current_user else 'New'
 
     query = Product.query
+    category = db.session.get(Category, int(cat_id)) if cat_id and cat_id.isdecimal() and len(cat_id) < 10 else None
+    collection = category.name if category else ''
     if cat_id:
-        query = query.filter_by(category_id=cat_id)
+        if collection in ('ကရင်ထည်', 'မွန်ထည်', 'ရှမ်းထည်', 'ကချင်ထည်'):
+            query = query.filter(db.or_(Product.category_id == cat_id, Product.name.contains(collection)))
+        elif collection == 'ပွဲတက်ဝတ်စုံ':
+            query = query.filter(db.or_(Product.category_id == cat_id, Product.occasion.contains('ပွဲတက်'),
+                                        Product.occasion.ilike('%formal%'), Product.occasion.ilike('%ceremony%')))
+        else:
+            query = query.filter_by(category_id=cat_id)
 
     if search_q:
         like_pattern = f"%{search_q}%"
@@ -262,51 +290,14 @@ def index():
     order_by = sort_order.get(request.args.get('sort'), Product.is_hot.desc())
     products = query.order_by(order_by, Product.id.asc()).all()
 
-    # Customer ဝယ်ဖူးတဲ့ Category / Color / Product များကို ယူပြီး group_matched_items ကို ဦးစားပေး စီခြင်း
-    bought_product_ids = set()
-    bought_category_ids = set()
-    bought_colors = set()
 
-    if current_user and not current_user.is_admin:
-        past_order_items = (
-            OrderItem.query.join(Order)
-            .filter(Order.user_id == current_user.id, Order.status != 'Cancelled')
-            .all()
-        )
-        for it in past_order_items:
-            if it.product_id:
-                bought_product_ids.add(it.product_id)
-            if it.product:
-                if it.product.category_id:
-                    bought_category_ids.add(it.product.category_id)
-                if it.product.color:
-                    bought_colors.add(it.product.color)
-
-    group_candidates = Product.query.filter(
-        Product.target_group.in_([user_group, 'All'])
-    ).all()
-
-    def _group_match_score(p):
-        score = 0
-        if p.id in bought_product_ids:
-            score -= 100
-        if p.category_id in bought_category_ids:
-            score += 10
-        if p.color and p.color in bought_colors:
-            score += 4
-        if p.target_group == user_group:
-            score += 2
-        return (-score, -p.id)
-
-    group_candidates.sort(key=_group_match_score)
-    group_matched_items = group_candidates[:4]
 
     # VIP နဲ့ Normal Customer များ Site ထဲ ဝင်လာချိန် သက်ဆိုင်ရာ ဝတ်စုံ လက်ကျန်နည်းနေမှု Notification
     low_stock_alerts = []
     if current_user and user_group in ['VIP', 'Normal']:
         past_items = (
             OrderItem.query.join(Order)
-            .filter(Order.user_id == current_user.id, Order.status != 'Cancelled')
+            .filter(Order.user_id == current_user.id, active_order_filter())
             .all()
         )
         preferred_cat_ids = list({
@@ -335,16 +326,50 @@ def index():
                 })
         low_stock_alerts = low_stock_alerts[:4]
 
-    rec_items = []
-    rec_ids, _ = get_recommendations_and_segments(
-        db, User, Order, OrderItem, Product,
-        current_user.id if current_user else None
-    )
-    if rec_ids:
-        products_by_id = {
-            p.id: p for p in Product.query.filter(Product.id.in_(rec_ids)).all()
-        }
-        rec_items = [products_by_id[pid] for pid in rec_ids if pid in products_by_id]
+    group_matched_items, rec_items, popular_items = [], [], []
+    ordered_ids, pending_ids = set(), set()
+    browse_all = not (cat_id or search_q or request.args.get('sort'))
+    if browse_all and current_user and not current_user.is_admin:
+        rec_ids, _ = get_recommendations_and_segments(
+            db, User, Order, OrderItem, Product, current_user.id
+        )
+        by_id = {p.id: p for p in products}
+        ranked = [by_id[pid] for pid in rec_ids if pid in by_id]
+        purchases = Order.query.filter(Order.user_id == current_user.id, active_order_filter()).all()
+        if purchases:
+            group_matched_items = ranked
+            for order in purchases:
+                ids = {item.product_id for item in order.items}
+                ordered_ids.update(ids)
+                if (order.status or '').strip().lower() == 'pending':
+                    pending_ids.update(ids)
+        # Popular Products is populated independently below from aggregate sales.
+    shirt_units = {}
+    if browse_all and not (current_user and current_user.is_admin):
+        sales = (db.session.query(OrderItem.product_id, db.func.sum(OrderItem.quantity),
+                                  db.func.count(db.distinct(Order.user_id)))
+                 .select_from(OrderItem).join(Order).join(User, Order.user_id == User.id)
+                 .filter(active_order_filter(), User.is_admin.is_(False), OrderItem.quantity > 0)
+                 .group_by(OrderItem.product_id).all())
+        available = [p for p in get_available_products(Product) if p.variants]
+        shirt_units = {pid: units for pid, units, _ in sales}
+        if current_user and not current_user.is_admin and current_user.gender in ('Male', 'Female'):
+            all_orders = Order.query.filter(Order.user_id.in_(
+                db.session.query(User.id).filter(User.is_admin.is_(False))
+            )).all()
+            rec_items = get_hybrid_customers_also_love(
+                current_user.id, user_group or 'New', all_orders,
+                OrderItem, Product, available, sales
+            )
+            # Customers Also Love blends all-customer collaborative purchase
+            # patterns (65%) with overall popularity (35%). It intentionally
+            # includes Male, Female and Unisex products in the same section.
+        # Aggregate popularity is always shown as its own independent section.
+        # Signed-in customers see products matching their gender; visitors see
+        # the overall catalog's popular items.
+        popularity_gender = (current_user.gender if current_user and not current_user.is_admin
+                             and current_user.gender in ('Male', 'Female') else None)
+        popular_items = customers_also_love(available, sales, gender=popularity_gender)
 
     # ================= CUSTOMER NOTIFICATIONS & TIER PROGRESS =================
     customer_notifications = []
@@ -382,7 +407,7 @@ def index():
         purchased_counts = {}
         all_u_orders = Order.query.filter(
             Order.user_id == current_user.id,
-            Order.status != 'Cancelled'
+            active_order_filter()
         ).all()
 
         for ord_obj in all_u_orders:
@@ -432,9 +457,11 @@ def index():
 
     return render_template('index.html',
                            products=products,
+                           popular_items=popular_items,
+                           ordered_ids=ordered_ids, pending_ids=pending_ids,
                            group_matched_items=group_matched_items,
                            low_stock_alerts=low_stock_alerts,
-                           rec_items=rec_items,
+                           rec_items=rec_items, shirt_units=shirt_units,
                            current_user=current_user,
                            user_group=user_group,
                            customer_notifications=customer_notifications,
@@ -456,40 +483,34 @@ def add_to_cart(product_id):
         flash('ပစ္စည်းဝယ်ယူရန် Customer Account ဖြင့် Login ဝင်ပေးပါ။', 'warning')
         return redirect(url_for('auth'))
 
-    custom_size = request.form.get('custom_size') == '1'
-    size = 'Custom' if custom_size else request.form.get('size')
+    size = request.form.get('size')
+    if not size or size == 'Custom' or request.form.get('custom_size') == '1':
+        flash('ဆိုင်မှ သတ်မှတ်ထားသော Size ကို ရွေးပေးပါ။', 'warning')
+        return redirect(url_for('product_detail', id=product_id))
     try:
         qty = max(1, int(request.form.get('quantity', 1)))
     except (TypeError, ValueError):
         qty = 1
     side_style = (request.form.get('side_style') or '').strip()
-    measurements = {}
-    if custom_size:
-        for field in ('bust', 'left_bust', 'right_bust', 'waist', 'hip', 'length', 'shoulder', 'sleeve_length'):
-            value = (request.form.get(field) or '').strip()
-            if not value:
-                flash('Custom Size အတွက် ကိုယ်တိုင်းအချက်အလက်အားလုံး ဖြည့်ပေးပါ။', 'danger')
-                return redirect(url_for('product_detail', id=product_id))
-            try:
-                number = float(value)
-                if number <= 0 or number > 200:
-                    raise ValueError
-            except ValueError:
-                flash('ကိုယ်တိုင်းအချက်အလက်များကို လက်မဖြင့် မှန်ကန်စွာ ဖြည့်ပေးပါ။', 'danger')
-                return redirect(url_for('product_detail', id=product_id))
-            measurements[field] = value
-        variant = None
-    else:
-        variant = ProductVariant.query.filter_by(product_id=product_id, size=size).first()
-        if not variant or variant.stock < qty:
-            flash('ရွေးချယ်ထားသော Size အတွက် Stock မလုံလောက်ပါ။', 'danger')
-            return redirect(url_for('product_detail', id=product_id))
+    variant = ProductVariant.query.filter_by(product_id=product_id, size=size).first()
+    if not variant or (variant.stock or 0) < qty:
+        flash('ရွေးချယ်ထားသော Size အတွက် Stock မလုံလောက်ပါ။', 'danger')
+        return redirect(url_for('product_detail', id=product_id))
+    measurements = {
+        'bust': variant.bust,
+        'waist': variant.waist,
+        'hip': variant.hip,
+        'shoulder': variant.shoulder,
+    }
 
     if 'user_id' in session:
-        existing = None if custom_size else CartItem.query.filter_by(
+        existing = CartItem.query.filter_by(
             user_id=session['user_id'], product_id=product_id, size=size
         ).first()
         if existing:
+            if existing.quantity + qty > variant.stock:
+                flash('Stock မလုံလောက်ပါ။', 'warning')
+                return redirect(url_for('view_cart'))
             existing.quantity += qty
             existing.added_at = datetime.now()
         else:
@@ -509,6 +530,22 @@ def add_to_cart(product_id):
     next_url = request.form.get('next') or request.referrer
     if next_url and '/add_to_cart/' not in next_url:
         return redirect(next_url)
+    return redirect(url_for('view_cart'))
+
+
+@app.post('/cart/quantity/<int:item_id>')
+def change_quantity(item_id):
+    if not session.get('user_id') or session.get('is_admin'):
+        return redirect(url_for('auth'))
+    item = CartItem.query.filter_by(user_id=session['user_id'], id=item_id).first_or_404()
+    delta = request.form.get('delta', type=int)
+    variant = ProductVariant.query.filter_by(product_id=item.product_id, size=item.size).first()
+    if delta in (-1, 1) and item.quantity + delta > 0 and (
+            item.size == 'Custom' or (variant and item.quantity + delta <= (variant.stock or 0))):
+        item.quantity += delta
+        db.session.commit()
+    else:
+        flash('အရေအတွက်နှင့် လက်ကျန်ကို စစ်ဆေးပါ။', 'warning')
     return redirect(url_for('view_cart'))
 
 
@@ -550,9 +587,9 @@ def view_cart():
                 line_total = unit_price * ci.quantity
                 subtotal += line_total
                 cart_items.append({
-                    'product': prod,
+                    'product': prod, 'cart_id': ci.id,
                     'size': ci.size,
-                    'bust': ci.bust, 'left_bust': ci.left_bust, 'right_bust': ci.right_bust, 'waist': ci.waist, 'hip': ci.hip,
+                    'bust': ci.bust, 'waist': ci.waist, 'hip': ci.hip,
                     'length': ci.length, 'shoulder': ci.shoulder, 'sleeve_length': ci.sleeve_length,
                     'quantity': ci.quantity,
                     'price': unit_price,
@@ -569,7 +606,7 @@ def view_cart():
                 cart_items.append({
                     'product': prod,
                     'size': item['size'],
-                    'bust': item.get('bust'), 'left_bust': item.get('left_bust'), 'right_bust': item.get('right_bust'), 'waist': item.get('waist'), 'hip': item.get('hip'),
+                    'bust': item.get('bust'), 'waist': item.get('waist'), 'hip': item.get('hip'),
                     'length': item.get('length'), 'shoulder': item.get('shoulder'), 'sleeve_length': item.get('sleeve_length'),
                     'quantity': item['quantity'],
                     'price': unit_price,
@@ -674,7 +711,7 @@ def checkout():
             subtotal += unit_price * ci.quantity
             prepared_items.append((prod, variant, ci.size, ci.quantity, unit_price, ci))
 
-    if not prepared_items:
+    if not prepared_items or len(prepared_items) != len(db_cart_items):
         flash('Stock မလုံလောက်သောကြောင့် ဝယ်ယူမှု မအောင်မြင်ပါ။', 'danger')
         return redirect(url_for('view_cart'))
 
@@ -765,11 +802,74 @@ def validate_strong_password(password):
     return True, ""
 
 
+class PasswordReset(db.Model):
+    user_id = db.Column(db.Integer, primary_key=True)
+    digest = db.Column(db.String(128), nullable=False)
+    expires = db.Column(db.Float, nullable=False)
+    attempts = db.Column(db.Integer, default=0)
+
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip()
+        user = User.query.filter_by(email=email, is_admin=False).first()
+        session['recovery_email'] = email
+        if user:
+            old = db.session.get(PasswordReset, user.id)
+            if not old or old.expires <= time.time() + 240:
+                code = secrets.token_hex(5)
+                challenge = PasswordReset(user_id=user.id, digest=hashlib.sha256(code.encode()).hexdigest(),
+                                          expires=time.time() + 300, attempts=0)
+                db.session.merge(challenge)
+                db.session.commit()
+                try:
+                    from email.message import EmailMessage
+                    message = EmailMessage()
+                    message['From'], message['To'] = ADMIN_EMAIL, user.email
+                    message['Subject'] = 'Kay Kay | Password reset'
+                    message.set_content(f'Password reset code (5 minutes): {code}\nIf you did not request this, ignore this message.')
+                    with smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20) as server:
+                        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+                        server.send_message(message)
+                except (OSError, ValueError):
+                    app.logger.warning('Password recovery delivery failed')
+        return redirect(url_for('reset_password'))
+    return render_template('login.html', mode='forgot', current_user=get_current_user())
+
+
+@app.route('/reset-password', methods=['GET', 'POST'])
+def reset_password():
+    if not session.get('recovery_email'):
+        return redirect(url_for('forgot_password'))
+    if request.method == 'POST':
+        password = request.form.get('password', '')
+        valid, error = validate_strong_password(password)
+        user = User.query.filter_by(email=session['recovery_email'], is_admin=False).first()
+        code = request.form.get('code', '').strip().lower()
+        digest = hashlib.sha256(code.encode()).hexdigest()
+        if not valid:
+            flash(error, 'warning')
+        else:
+            active = PasswordReset.query.filter(PasswordReset.user_id == (user.id if user else -1),
+                                                PasswordReset.expires > time.time(), PasswordReset.attempts < 5)
+            if user and active.filter_by(digest=digest).delete(synchronize_session=False):
+                user.password = generate_password_hash(password)
+                db.session.commit()
+                session.clear()
+                flash('Password အသစ်ဖြင့် ဝင်နိုင်ပါပြီ။', 'success')
+                return redirect(url_for('auth'))
+            active.update({PasswordReset.attempts: PasswordReset.attempts + 1}, synchronize_session=False)
+            db.session.commit()
+            flash('ကုဒ်မှားနေပါသည် သို့မဟုတ် သက်တမ်းကုန်ပါပြီ။', 'warning')
+    return render_template('login.html', mode='reset', current_user=get_current_user())
+
+
 # ================= 3. AUTH (LOGIN / REGISTER) =================
 @app.route('/auth', methods=['GET', 'POST'])
 def auth():
     mode = request.args.get('mode', 'login')
-    if mode not in ['login', 'register']:
+    if mode not in ['login', 'register', 'gender']:
         mode = 'login'
 
     if request.method == 'POST':
@@ -784,11 +884,20 @@ def auth():
                 entered_otp = (request.form.get('otp') or '').strip()
                 pending = session.get('pending_register')
 
-                if not pending:
+                if not pending or time.time() > pending.get('expires_at', 0):
+                    session.pop('pending_register', None)
                     flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
                     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-                if entered_otp != pending.get('otp'):
+                if pending.get('attempts', 0) >= 5:
+                    session.pop('pending_register', None)
+                    flash('OTP မှားယွင်းမှု ၅ ကြိမ်ရှိသွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+
+                entered_otp_hash = hmac.new(app.secret_key.encode('utf-8'), entered_otp.encode('utf-8'), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(entered_otp_hash, pending.get('otp_hash', '')):
+                    pending['attempts'] = pending.get('attempts', 0) + 1
+                    session['pending_register'] = pending
                     flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
                     return render_template(
                         'login.html',
@@ -808,7 +917,8 @@ def auth():
                     email=pending['email'],
                     password=pending['password'],
                     is_admin=False,
-                    customer_group='New'
+                    customer_group='New',
+                    gender=pending.get('gender')
                 )
                 db.session.add(user)
                 db.session.commit()
@@ -820,6 +930,11 @@ def auth():
             name = (request.form.get('name') or '').strip()
             reg_email = (request.form.get('email') or '').strip().lower()
             reg_password = request.form.get('password') or ''
+            reg_gender = (request.form.get('gender') or '').strip()
+
+            if reg_gender not in ('Male', 'Female'):
+                flash('ကျား / မ ကို ရွေးချယ်ပေးပါ။', 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
             if not reg_email.endswith('@gmail.com'):
                 flash('Gmail အကောင့်အစစ် (@gmail.com) ကိုသာ ထည့်သွင်းပါ။', 'danger')
@@ -834,12 +949,16 @@ def auth():
                 flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
                 return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            otp_code = f"{random.randint(100000, 999999)}"
+            otp_code = f"{secrets.randbelow(900000) + 100000}"
             session['pending_register'] = {
                 'name': name,
                 'email': reg_email,
                 'password': generate_password_hash(reg_password),
-                'otp': otp_code
+                'gender': reg_gender,
+                'otp_hash': hmac.new(app.secret_key.encode('utf-8'), otp_code.encode('utf-8'), hashlib.sha256).hexdigest(),
+                'created_at': time.time(),
+                'expires_at': time.time() + 300,
+                'attempts': 0,
             }
 
             try:
@@ -859,16 +978,30 @@ def auth():
                 current_user=get_current_user()
             )
 
+        elif action == 'set_gender':
+            user = User.query.get(session.get('user_id')) if session.get('user_id') else None
+            selected_gender = (request.form.get('gender') or '').strip()
+            if user and not user.is_admin and selected_gender in ('Male', 'Female'):
+                user.gender = selected_gender
+                db.session.commit()
+                flash('Gender ကို သိမ်းဆည်းပြီးပါပြီ။', 'success')
+                return redirect(url_for('index'))
+            flash('ကျား / မ ကို မှန်ကန်စွာ ရွေးချယ်ပါ။', 'danger')
+            return render_template('login.html', mode='gender', current_user=get_current_user())
+
         elif action == 'login':
             selected_role = request.form.get('role', 'user')
             user = User.query.filter_by(email=email).first()
 
             password_ok = False
             if user and password:
-                if user.password.startswith(('pbkdf2:', 'scrypt:')):
+                if (user.password or '').startswith(('pbkdf2:', 'scrypt:')):
                     password_ok = check_password_hash(user.password, password)
                 else:
-                    password_ok = (user.password == password)
+                    password_ok = secrets.compare_digest(user.password or '', password)
+                    if password_ok:
+                        user.password = generate_password_hash(password)
+                        db.session.commit()
 
             if not user or not password_ok:
                 flash('Email သို့မဟုတ် Password မှားယွင်းနေပါသည်။', 'danger')
@@ -882,11 +1015,15 @@ def auth():
                 flash('ဤအကောင့်သည် Admin အကောင့် ဖြစ်ပါသည်။ Admin Login ကို ရွေးချယ်ပါ။', 'warning')
                 return render_template('login.html', mode='login', current_user=get_current_user())
 
+            session.clear()
             session['user_id'] = user.id
             session['is_admin'] = user.is_admin
+            session.permanent = True
             if not user.is_admin:
                 sync_customer_group(user)
                 db.session.commit()
+                if user.gender not in ('Male', 'Female'):
+                    return render_template('login.html', mode='gender', current_user=get_current_user())
                 return redirect(url_for('index'))
             return redirect(url_for('admin_dashboard'))
 
@@ -980,10 +1117,7 @@ def logout():
                     logout_time=datetime.now()
                 )
 
-    session.pop('user_id', None)
-    session.pop('is_admin', None)
-    session.pop('role', None)
-    # session.pop('cart', None)
+    session.clear()
     flash('အကောင့်မှ ထွက်လိုက်ပါပြီ။', 'info')
     return redirect(url_for('home'))
 
@@ -1001,9 +1135,22 @@ def admin_login():
             or getattr(user, "is_admin", False) is True
         )
 
-        if user and is_admin and user.password == password:
+        password_ok = False
+        if user and password:
+            stored_password = user.password or ""
+            if stored_password.startswith(("pbkdf2:", "scrypt:")):
+                password_ok = check_password_hash(stored_password, password)
+            else:
+                password_ok = secrets.compare_digest(stored_password, password)
+                if password_ok:
+                    user.password = generate_password_hash(password)
+                    db.session.commit()
+
+        if user and is_admin and password_ok:
+            session.clear()
             session["user_id"] = user.id
             session["is_admin"] = True
+            session.permanent = True
             flash("Admin အကောင့်ဖြင့် ဝင်ရောက်ပြီးပါပြီ။", "success")
             return redirect("/admin")
 
@@ -1030,14 +1177,14 @@ def admin_dashboard():
 
     total_products = Product.query.count()
     total_orders = Order.query.count()
-    total_sales = sum(o.total_amount or 0 for o in Order.query.filter(Order.status != 'Cancelled').all())
+    total_sales = sum(o.total_amount or 0 for o in Order.query.filter(active_order_filter()).all())
 
     categories = Category.query.all()
     products = Product.query.all()
     orders = Order.query.order_by(Order.id.desc()).all()
 
     # ================= VIEW REPORT & ANALYTICS SUMMARY =================
-    valid_orders = [o for o in orders if o.status != 'Cancelled']
+    valid_orders = [o for o in orders if _order_is_usable(o)]
     total_revenue = sum(o.total_amount or 0 for o in valid_orders)
     total_discount_given = sum(o.discount_amount or 0 for o in valid_orders)
     total_orders_count = len(valid_orders)
@@ -1073,7 +1220,7 @@ def admin_dashboard():
     today_obj = date.today()
     today_str = today_obj.strftime('%Y-%m-%d')
 
-    all_active_orders = Order.query.filter(Order.status != 'Cancelled').all()
+    all_active_orders = Order.query.filter(active_order_filter()).all()
 
     def _get_order_dt(o):
         for attr in ('created_at', 'order_date', 'date_created', 'timestamp'):
@@ -1159,7 +1306,7 @@ def update_customer_group_manual(user_id):
     return redirect(url_for('admin_dashboard'))
 
 
-@app.route('/admin/product/delete/<int:product_id>', methods=['GET', 'POST'])
+@app.route('/admin/product/delete/<int:product_id>', methods=['POST'])
 def delete_product(product_id):
     if not session.get('is_admin'):
         return redirect(url_for('auth'))
@@ -1193,16 +1340,20 @@ def delete_category(cat_id):
     return redirect(url_for('admin_dashboard') + '#stock-section')
 
 
+def product_labels():
+    gender = request.form.get('target_gender')
+    kind = request.form.get('garment_type')
+    return dict(target_gender=gender if gender in ('Male', 'Female', 'Unisex') else 'Unknown',
+                confirmed_unisex=gender == 'Unisex',
+                garment_type=kind if kind in ('shirt', 'htamein', 'longyi', 'dress', 'set', 'unknown') else None)
+
+
 @app.route('/admin/product', methods=['POST'])
 def add_product():
     if not session.get('is_admin'):
         return redirect(url_for('auth'))
 
-    side_cover = (request.form.get('side_cover') or '').strip()
     desc = (request.form.get('description') or '').strip()
-    if side_cover:
-        cover_note = f"ဘယ်ဖုံး/ညာဖုံး: {side_cover}"
-        desc = f"{cover_note} | {desc}" if desc else cover_note
 
     file = request.files.get('image')
     filename = 'default.jpg'
@@ -1219,13 +1370,14 @@ def add_product():
         color=request.form.get('color'),
         pattern=request.form.get('pattern'),
         occasion=request.form.get('occasion'),
-        side_style=side_cover or None,
+        side_style=None,
         price=int(request.form.get('price')),
         discount_price=int(discount) if discount else None,
         description=desc,
         image=filename,
         is_hot=bool(request.form.get('is_hot')),
-        target_group=request.form.get('target_group', 'All')
+        target_group=request.form.get('target_group', 'All'),
+        **product_labels()
     )
     db.session.add(prod)
     db.session.flush()
@@ -1257,8 +1409,10 @@ def edit_product(prod_id):
         prod.pattern = request.form.get('pattern')
         prod.occasion = request.form.get('occasion')
         prod.description = request.form.get('description')
-        prod.side_style = (request.form.get('side_style') or '').strip()
+        prod.side_style = None
         prod.target_group = request.form.get('target_group', 'All')
+        for key, value in product_labels().items():
+            setattr(prod, key, value)
         prod.is_hot = bool(request.form.get('is_hot'))
 
         file = request.files.get('image')
@@ -1285,7 +1439,7 @@ def update_stock(variant_id):
         variant = ProductVariant.query.get_or_404(variant_id)
         variant.stock = max(0, int(request.form.get('stock', 0)))
         variant.weight_range = (request.form.get('weight_range') or '').strip() or None
-        for field in ('bust', 'waist', 'hip', 'left_cup', 'right_cup'):
+        for field in ('bust', 'waist', 'hip', 'shoulder'):
             setattr(variant, field, (request.form.get(field) or '').strip() or None)
         db.session.commit()
         flash(f"{variant.product.name} ({variant.size}) Stock နှင့် Size Information ပြင်ဆင်ပြီးပါပြီ။", 'success')
@@ -1307,32 +1461,38 @@ def order_status(order_id):
     return redirect(url_for('admin_dashboard') + '#order-section')
 
 
-from sqlalchemy import inspect, text
-
-
-def _run_safe_migrations():
-    db.create_all()
-    inspector = inspect(db.engine)
-
-    with db.engine.begin() as conn:
+def initialize_database():
+    with app.app_context():
+        db.create_all()
+        # Additive, backward-compatible columns for gender-aware recommendations.
+        from sqlalchemy import inspect, text
+        inspector = inspect(db.engine)
+        user_cols = {c['name'] for c in inspector.get_columns('user')}
+        product_cols = {c['name'] for c in inspector.get_columns('product')}
+        if 'gender' not in user_cols:
+            db.session.execute(text("ALTER TABLE user ADD COLUMN gender VARCHAR(20)"))
+        if 'target_gender' not in product_cols:
+            db.session.execute(text("ALTER TABLE product ADD COLUMN target_gender VARCHAR(20) DEFAULT 'Unknown'"))
+        db.session.commit()
+        if 'confirmed_unisex' not in product_cols:
+            db.session.execute(text("ALTER TABLE product ADD COLUMN confirmed_unisex BOOLEAN DEFAULT 0"))
+        if 'garment_type' not in product_cols:
+            db.session.execute(text("ALTER TABLE product ADD COLUMN garment_type VARCHAR(30)"))
+        # Backward-compatible additive migration; existing data is preserved.
+        from sqlalchemy import inspect, text
+        inspector = inspect(db.engine)
         for table in ('cart_item', 'order_item'):
-            if not inspector.has_table(table):
-                continue
             existing = {col['name'] for col in inspector.get_columns(table)}
             for col in ('bust', 'left_bust', 'right_bust', 'waist', 'hip', 'length', 'shoulder', 'sleeve_length'):
                 if col not in existing:
-                    conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {col} VARCHAR(20)'))
-
-        if inspector.has_table('product_variant'):
-            variant_cols = {col['name'] for col in inspector.get_columns('product_variant')}
-            for col in ('weight_range', 'bust', 'waist', 'hip', 'left_cup', 'right_cup'):
-                if col not in variant_cols:
-                    conn.execute(text(f'ALTER TABLE product_variant ADD COLUMN {col} VARCHAR(40)'))
-
-
-with app.app_context():
-    _run_safe_migrations()
+                    db.session.execute(text(f'ALTER TABLE {table} ADD COLUMN {col} VARCHAR(20)'))
+        variant_cols = {col['name'] for col in inspect(db.engine).get_columns('product_variant')}
+        for col in ('weight_range', 'bust', 'waist', 'hip', 'left_cup', 'right_cup', 'shoulder'):
+            if col not in variant_cols:
+                db.session.execute(text(f'ALTER TABLE product_variant ADD COLUMN {col} VARCHAR(40)'))
+        db.session.commit()
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    initialize_database()
+    app.run(debug=os.environ.get('FLASK_DEBUG', '').strip() == '1')
