@@ -1,21 +1,7 @@
-"""Customer clustering and hybrid product recommendation engine.
-
-Keeps the public function signature used by app.py:
-    get_recommendations_and_segments(db, User, Order, OrderItem, Product,
-                                     target_user_id=None)
-
-Hybrid recommendation components:
-    User-based Collaborative Filtering : 45%
-    Product Content-Based Filtering    : 40%
-    Popularity-Based Filtering         : 15%
-
-The engine uses the existing Product fields (category_id, fabric, color,
-pattern, occasion, side_style, price) and ProductVariant stock/size relation.
-"""
-
+"""RFM and garment-aware hybrid recommendations."""
 from collections import Counter, defaultdict
 from datetime import datetime
-from math import sqrt
+from math import sqrt, isfinite
 import random
 
 import pandas as pd
@@ -25,16 +11,8 @@ import pandas as pd
 # K-Means fallback so importing the Flask app does not fail on that DLL issue.
 try:
     from sklearn.cluster import KMeans as _SklearnKMeans
-    from sklearn.preprocessing import StandardScaler as _SklearnStandardScaler
 except (ImportError, OSError):  # pragma: no cover - depends on the user's Windows policy
     _SklearnKMeans = None
-    _SklearnStandardScaler = None
-
-
-RECOMMENDATION_LIMIT = 4
-COLLABORATIVE_WEIGHT = 0.45
-CONTENT_WEIGHT = 0.40
-POPULARITY_WEIGHT = 0.15
 
 
 def _clean(value):
@@ -46,13 +24,76 @@ def _clean(value):
 
 def _safe_float(value, default=0.0):
     try:
-        return float(value or 0)
+        number = float(value or 0)
+        return number if isfinite(number) else default
     except (TypeError, ValueError):
         return default
 
 
+# Explicit admin choices take precedence over recognized garment names.
+_PRODUCT_TYPE_ALIASES = {
+    "htamein": ("ထမီ", "htamein"),
+    "longyi": ("လုံချည်", "longyi", "sarong"),
+    "shirt": ("အင်္ကျီ", "အင်္က ျီ", "shirt", "blouse"),
+    "set": ("ဝမ်းဆက်", "set"),
+    "dress": ("ဝတ်စုံ", "dress", "gown"),
+}
+
+
+# Reviewed original catalog photos in the mixed "For male" collection.
+# Replacing a photo invalidates the hint. Explicit admin choices always win.
+LEGACY_TYPES = {
+    "6d9f796dec6c4af18bbd318ec361969a.jpg": "longyi",
+    "870d3e40d3df417aa71feebc6c12e38e.jfif": "longyi",
+    "784386251a9b4089aadb8811f3d681dc.jfif": "longyi",
+    "1a584c043871427580004163a8470313.jfif": "longyi",
+    "7a41346c1dd04ebca8226640056b974b.jfif": "shirt",
+    "6.jfif": "shirt",
+    "7.jfif": "shirt",
+}
+
+
+def get_product_type_key(product):
+    """Classify by explicit category name; unknown categories stay isolated.
+
+    Product names in this database are often generic (for example, every item
+    may be named 'myanmar dress'), so they must not override the category.
+    """
+    import re
+    explicit = getattr(product, "garment_type", None)
+    if explicit:
+        return explicit if explicit in _PRODUCT_TYPE_ALIASES else None
+    category = getattr(product, "category", None)
+    if _clean(getattr(category, "name", "")) == "for male":
+        hint = LEGACY_TYPES.get(getattr(product, "image", None))
+        if hint:
+            return hint
+    for label in (getattr(category, "name", ""), getattr(product, "name", "")):
+        label = _clean(label)
+        matches = {key for key, aliases in _PRODUCT_TYPE_ALIASES.items()
+                   for a in aliases if (re.search(r"\b" + a + r"s?\b", label)
+                                        if a.isascii() else a in label)}
+        if matches:
+            return next(iter(matches)) if len(matches) == 1 else None
+    return None
+
+
+def get_customer_product_types(target_user_id, orders, OrderItem, Product):
+    """Garment type keys purchased by this customer in non-cancelled orders."""
+    order_ids = [
+        order.id for order in orders
+        if _order_is_usable(order) and order.user_id == target_user_id
+    ]
+    if not order_ids:
+        return set()
+    items = OrderItem.query.filter(OrderItem.order_id.in_(order_ids)).all()
+    bought_ids = {item.product_id for item in items if item.product_id is not None}
+    bought_products = Product.query.filter(Product.id.in_(bought_ids)).all() if bought_ids else []
+    return {get_product_type_key(product) for product in bought_products}
+
+
 def _order_is_usable(order):
-    return _clean(getattr(order, "status", "")) != "cancelled"
+    return _clean(getattr(order, "status", "")) not in ("cancelled", "canceled")
 
 
 def _variant_stock(product):
@@ -99,7 +140,7 @@ def get_rfm_data(orders):
             continue
         created_at = getattr(order, "created_at", None)
         user_id = getattr(order, "user_id", None)
-        if not created_at or user_id is None:
+        if not isinstance(created_at, datetime) or user_id is None or getattr(order, "id", None) is None:
             continue
 
         try:
@@ -107,7 +148,7 @@ def get_rfm_data(orders):
         except TypeError:
             try:
                 days_ago = max((now - created_at.replace(tzinfo=None)).days, 0)
-            except (TypeError, AttributeError):
+            except (TypeError, AttributeError, ValueError):
                 continue
 
         records.append({
@@ -175,59 +216,39 @@ def _python_kmeans(features, k=3, random_state=42, max_iter=100):
     return labels
 
 
+SEGMENTS = ("VIP", "Loyal", "New/Occasional", "At-Risk")
+
+
 def perform_customer_clustering(rfm):
-    """Cluster customers using RFM + K-Means and label clusters by value."""
-    if rfm.empty:
-        result = rfm.copy()
-        result["Segment"] = pd.Series(dtype="object")
-        return result
-
     result = rfm.copy()
-    if len(result) < 3:
-        result["Cluster"] = 0
-        result["Segment"] = "Regular Customer"
+    result["Segment"] = "New/Occasional"
+    result["Method"] = "RFM"
+    if result.empty:
+        return result
+    features = result[["Recency", "Frequency", "Monetary"]].fillna(0)
+    if len(features.drop_duplicates()) < 4:
+        result.loc[features.Frequency >= 2, "Segment"] = "Loyal"
+        result.loc[(features.Frequency >= 3) & (features.Monetary >= 2000000), "Segment"] = "VIP"
+        result.loc[features.Recency >= 90, "Segment"] = "At-Risk"
         return result
 
-    columns = ["Recency", "Frequency", "Monetary"]
-    raw = result[columns].astype(float).values.tolist()
-
-    if _SklearnKMeans is not None and _SklearnStandardScaler is not None:
-        try:
-            scaled = _SklearnStandardScaler().fit_transform(result[columns])
-            labels = _SklearnKMeans(
-                n_clusters=3, random_state=42, n_init=10
-            ).fit_predict(scaled).tolist()
-        except (ImportError, OSError):
-            labels = None
+    scaled = (features - features.mean()) / features.std(ddof=0).replace(0, 1)
+    points = scaled.values.tolist()
+    if _SklearnKMeans:
+        from threadpoolctl import threadpool_limits
+        with threadpool_limits(limits=1):
+            labels = _SklearnKMeans(n_clusters=4, n_init=10, random_state=42).fit_predict(points)
     else:
-        labels = None
-
-    if labels is None:
-        # Standardize columns without sklearn. Recency is later inverted in
-        # the cluster-value ranking so fewer days since purchase is better.
-        means = [sum(row[j] for row in raw) / len(raw) for j in range(3)]
-        stds = []
-        for j in range(3):
-            variance = sum((row[j] - means[j]) ** 2 for row in raw) / len(raw)
-            stds.append(sqrt(variance) or 1.0)
-        scaled = [[(row[j] - means[j]) / stds[j] for j in range(3)] for row in raw]
-        labels = _python_kmeans(scaled, k=3)
-
-    result["Cluster"] = labels
-    cluster_stats = result.groupby("Cluster").agg(
-        Recency=("Recency", "mean"),
-        Frequency=("Frequency", "mean"),
-        Monetary=("Monetary", "mean"),
-    )
-    # Higher frequency and monetary, lower recency => higher-value cluster.
-    cluster_stats["value_score"] = (
-        -cluster_stats["Recency"].rank(pct=True)
-        + cluster_stats["Frequency"].rank(pct=True)
-        + cluster_stats["Monetary"].rank(pct=True)
-    )
-    ordered = cluster_stats["value_score"].sort_values().index.tolist()
-    label_map = {ordered[0]: "Occasional Customer", ordered[1]: "Regular Customer", ordered[2]: "VIP Customer"}
-    result["Segment"] = result["Cluster"].map(label_map)
+        labels = _python_kmeans(points, k=4)
+    centers = scaled.groupby(list(labels)).mean()
+    risk = (centers.Recency - .15 * centers.Frequency).idxmax()
+    active = centers.drop(risk)
+    vip = (active.Monetary + .6 * active.Frequency - .25 * active.Recency).idxmax()
+    remaining = active.drop(vip)
+    loyal = (remaining.Frequency + .1 * remaining.Monetary).idxmax()
+    names = {risk: "At-Risk", vip: "VIP", loyal: "Loyal"}
+    result["Segment"] = [names.get(i, "New/Occasional") for i in labels]
+    result["Method"] = "K-Means"
     return result
 
 
@@ -299,13 +320,13 @@ def _attribute_similarity(candidate, purchased):
     """Compare a candidate shirt with the customer's previously bought shirts."""
     weights = {
         "category_id": 0.10,
-        "fabric": 0.20,
-        "color": 0.15,
-        "pattern": 0.20,
-        "occasion": 0.15,
-        "side_style": 0.10,
+        "fabric": 0.28,
+        "color": 0.12,
+        "pattern": 0.28,
+        "occasion": 0.08,
+        "side_style": 0.04,
     }
-    total_weight = sum(weights.values())
+    total_weight = sum(weights.values()) + 0.10
     score = 0.0
     for field, weight in weights.items():
         candidate_value = _clean(getattr(candidate, field, None))
@@ -325,152 +346,298 @@ def _attribute_similarity(candidate, purchased):
 def _content_score(candidate, purchased_products):
     if not purchased_products:
         return 0.0
-    return max(_attribute_similarity(candidate, bought) for bought in purchased_products)
+    similarities = [_attribute_similarity(candidate, bought) for bought in purchased_products]
+    return .75 * max(similarities) + .25 * sum(similarities) / len(similarities)
 
 
-def _diversify_ranked_products(ranked_ids, product_map, limit):
-    """Prefer variety in shirt color/pattern while retaining score order."""
-    selected = []
-    remaining = list(ranked_ids)
-    used_styles = Counter()
-
-    original_positions = {pid: index for index, pid in enumerate(ranked_ids)}
-    denominator = max(len(ranked_ids) - 1, 1)
-    while remaining and len(selected) < limit:
-        best_id = None
-        best_adjusted = None
-        for pid in remaining:
-            product = product_map[pid]
-            style_key = (_clean(getattr(product, "color", None)), _clean(getattr(product, "pattern", None)))
-            base_rank_score = 1.0 - (original_positions[pid] / denominator)
-            penalty = 0.20 * used_styles[style_key] if any(style_key) else 0.0
-            adjusted = base_rank_score - penalty
-            if best_adjusted is None or adjusted > best_adjusted:
-                best_adjusted, best_id = adjusted, pid
-        selected.append(best_id)
-        product = product_map[best_id]
-        style_key = (_clean(getattr(product, "color", None)), _clean(getattr(product, "pattern", None)))
-        if any(style_key):
-            used_styles[style_key] += 1
-        remaining.remove(best_id)
-    return selected
+# Relative preferences in collaborative, content and popularity order.
+PRIORS = {"VIP": (.35, .55, .10), "Loyal": (.50, .40, .10),
+          "New/Occasional": (.20, .55, .25), "At-Risk": (.30, .40, .30)}
 
 
-def generate_hybrid_recommendations(target_user_id, orders, rfm, OrderItem, Product):
-    """Generate User-CF + Content-Based + Popularity hybrid recommendations."""
-    available_products = get_available_products(Product)
-    if not available_products:
+def matches_gender(p, gender):
+    target = _clean(p.target_gender)
+    return gender in ("Male", "Female") and (
+        target == gender.lower() or (target == "unisex" and getattr(p, "confirmed_unisex", False)))
+
+
+def signals(uid, gender, matrix, catalog, available, segments):
+    history = matrix.get(uid, {})
+    references = defaultdict(list)
+    for pid in history:
+        p = catalog.get(pid)
+        if p and matches_gender(p, gender) and get_product_type_key(p):
+            references[get_product_type_key(p)].append(p)
+    peers, popular = Counter(), Counter()
+    for other, basket in matrix.items():
+        if other == uid:
+            continue
+        similarity = _cosine_similarity(history, basket)
+        if uid in segments and segments.get(other) == segments[uid]:
+            similarity += .15
+        popular.update(basket)
+        for pid, qty in basket.items():
+            peers[pid] += similarity * qty
+    scores = {}
+    for p in available:
+        kind = get_product_type_key(p)
+        if p.id in history or not matches_gender(p, gender) or kind not in references:
+            continue
+        scores[p.id] = (peers[p.id], _content_score(p, references[kind]), popular[p.id])
+    peaks = [max(col) or 1 for col in zip(*scores.values())]
+    return {pid: tuple(x/y for x, y in zip(row, peaks)) for pid, row in scores.items()}
+
+
+def calibrated_weights(uid, gender, orders, items, catalog, available, prior):
+    """Replay the latest dated basket against earlier transactions only."""
+    dated = [o for o in orders if isinstance(o.created_at, datetime)]
+    last = max((o.created_at for o in dated if o.user_id == uid), default=None)
+    if not last:
+        return prior
+    earlier = {o.id: o for o in dated if o.created_at < last}
+    held_out = {o.id for o in dated if o.user_id == uid and o.created_at == last}
+    train, actual = defaultdict(Counter), set()
+    for item in items:
+        if item.order_id in held_out:
+            actual.add(item.product_id)
+        elif item.order_id in earlier:
+            train[earlier[item.order_id].user_id][item.product_id] += max(1, item.quantity or 1)
+    if uid not in train:
+        return prior
+    past = perform_customer_clustering(get_rfm_data(earlier.values()))
+    rows = signals(uid, gender, train, catalog, available, dict(zip(past.user_id, past.Segment)))
+    if not actual.intersection(rows):
+        return prior
+    adjusted = []
+    for i, weight in enumerate(prior):
+        # Half credit for ties. Cap the impact of one basket.
+        best = max(rows[pid][i] for pid in actual.intersection(rows))
+        rank = 1 + sum(row[i] > best for row in rows.values()) + .5 * (sum(row[i] == best for row in rows.values()) - 1)
+        adjusted.append(weight * (1 + .5 / rank if best else 1))
+    return tuple(w / sum(adjusted) for w in adjusted)
+
+
+POPULAR_LIMIT = 8
+SELECTED_LIMIT = 8
+ALSO_LOVE_LIMIT = 8
+SELECTED_MIN = 7
+CONFIRMED_STATES = {"confirmed", "processing", "shipped", "delivered"}
+MIN_SHIRT_UNITS = 5
+MIN_SHIRT_BUYERS = 2
+
+
+def customers_also_love(available, sales, gender=None):
+    """Popularity-based ranking by total units, then distinct customers.
+
+    This is intentionally independent from user-user collaborative filtering.
+    When gender is supplied, only matching-gender products are included; when
+    omitted (visitor/admin view), products from the overall catalog are eligible.
+    """
+    counts = {pid: (units, buyers) for pid, units, buyers in sales
+              if units > 0 and buyers > 0}
+    ranked = []
+    for product in available:
+        if product.id not in counts:
+            continue
+        if gender in ('Male', 'Female'):
+            if not matches_gender(product, gender):
+                continue
+        elif _clean(getattr(product, 'target_gender', '')) not in ('male', 'female', 'unisex', 'all', ''):
+            continue
+        units, buyers = counts[product.id]
+        ranked.append((product, units, buyers))
+    ranked.sort(key=lambda row: (-row[1], -row[2], row[0].id))
+    return [row[0] for row in ranked[:ALSO_LOVE_LIMIT]]
+
+
+def get_customers_also_love(target_user_id, target_gender, customer_group,
+                           orders, OrderItem, Product, available, limit=ALSO_LOVE_LIMIT):
+    """Personalized user-user collaborative filtering from all customers' purchases.
+
+    Customers are compared by cosine similarity of their product-quantity vectors.
+    Products bought by similar customers, but not yet bought by the target customer,
+    receive higher scores. Cancelled orders and unavailable products are ignored.
+    """
+    usable_orders = [o for o in orders if _clean(getattr(o, "status", "")) in CONFIRMED_STATES]
+    order_by_id = {o.id: o for o in usable_orders}
+    if not order_by_id:
         return []
 
-    product_map = {product.id: product for product in available_products}
-    available_ids = set(product_map)
-    bought_ids, _, _ = get_customer_purchase_data(target_user_id, orders, OrderItem, Product)
-    candidate_ids = available_ids - bought_ids
+    matrix = defaultdict(Counter)
+    for item in OrderItem.query.filter(OrderItem.order_id.in_(order_by_id)).all():
+        order = order_by_id.get(item.order_id)
+        if order is None or item.product_id is None:
+            continue
+        quantity = max(int(_safe_float(getattr(item, "quantity", 1), 1)), 1)
+        matrix[order.user_id][item.product_id] += quantity
+
+    target_history = matrix.get(target_user_id, Counter())
+    catalog = {p.id: p for p in Product.query.all()}
+    # Customers Also Love is a store-wide discovery shelf: do not restrict
+    # candidates to the signed-in customer's gender. Male, Female and Unisex
+    # products can all be recommended from the combined customer purchase data.
+    eligible = {
+        p.id for p in available
+        if _clean(getattr(p, "target_gender", "")) in ("male", "female", "unisex", "all", "")
+        and getattr(p, "target_group", "All") in ("All", customer_group)
+    }
+    # A customer with no confirmed purchase history has no personal similarity yet.
+    if not target_history:
+        return []
+
+    candidate_scores = Counter()
+    candidate_buyers = defaultdict(set)
+    for other_user_id, basket in matrix.items():
+        if other_user_id == target_user_id:
+            continue
+        similarity = _cosine_similarity(target_history, basket)
+        if similarity <= 0:
+            continue
+        for product_id, quantity in basket.items():
+            if product_id in target_history or product_id not in eligible:
+                continue
+            candidate_scores[product_id] += similarity * quantity
+            candidate_buyers[product_id].add(other_user_id)
+
+    ranked_ids = sorted(
+        candidate_scores,
+        key=lambda pid: (candidate_scores[pid], len(candidate_buyers[pid]), pid),
+        reverse=True,
+    )[:limit]
+    return [catalog[pid] for pid in ranked_ids if pid in catalog]
+
+
+
+def get_hybrid_customers_also_love(target_user_id, customer_group, orders, OrderItem, Product,
+                                  available, sales, limit=ALSO_LOVE_LIMIT):
+    """Blend all-customer collaborative patterns with store-wide popularity.
+
+    Collaborative filtering contributes 65% and popularity contributes 35%.
+    If the customer has no usable purchase history, popularity provides a
+    sensible cold-start ranking. Products already bought are excluded.
+    Gender is deliberately not used as a candidate filter so the shelf can
+    contain Women's, Men's and Unisex garments together.
+    """
+    if not available:
+        return []
+
+    collaborative = get_customers_also_love(
+        target_user_id, None, customer_group, orders, OrderItem, Product,
+        available, limit=len(available)
+    )
+    collaborative_rank = {p.id: i + 1 for i, p in enumerate(collaborative)}
+
+    counts = {pid: (units, buyers) for pid, units, buyers in sales
+              if units and buyers and units > 0 and buyers > 0}
+    popularity = [p for p in available
+                  if p.id in counts
+                  and _clean(getattr(p, "target_gender", "")) in ("male", "female", "unisex", "all", "")
+                  and getattr(p, "target_group", "All") in ("All", customer_group)]
+    popularity.sort(key=lambda p: (-counts[p.id][0], -counts[p.id][1], p.id))
+    popularity_rank = {p.id: i + 1 for i, p in enumerate(popularity)}
+
+    # Exclude every product already purchased by this customer.
+    usable_ids = {o.id for o in orders
+                  if o.user_id == target_user_id
+                  and _clean(getattr(o, "status", "")) in CONFIRMED_STATES}
+    bought_ids = {item.product_id for item in OrderItem.query.filter(
+        OrderItem.order_id.in_(usable_ids)
+    ).all()} if usable_ids else set()
+
+    candidate_ids = (set(collaborative_rank) | set(popularity_rank)) - bought_ids
     if not candidate_ids:
         return []
 
-    bought_products = Product.query.filter(Product.id.in_(bought_ids)).all() if bought_ids else []
+    has_collaborative = bool(collaborative_rank)
+    collab_weight, popularity_weight = ((0.65, 0.35) if has_collaborative else (0.0, 1.0))
 
-    # True user-based Collaborative Filtering: compare purchase vectors with cosine similarity.
-    user_item_matrix = _build_user_item_matrix(orders, OrderItem)
-    target_vector = user_item_matrix.get(target_user_id, Counter())
-    collaborative_raw = Counter()
+    def hybrid_score(pid):
+        collab_score = (1.0 / collaborative_rank[pid]) if pid in collaborative_rank else 0.0
+        popular_score = (1.0 / popularity_rank[pid]) if pid in popularity_rank else 0.0
+        return collab_weight * collab_score + popularity_weight * popular_score
 
-    if target_vector:
-        for other_user_id, other_vector in user_item_matrix.items():
-            if other_user_id == target_user_id:
-                continue
-            similarity = _cosine_similarity(target_vector, other_vector)
-            if similarity <= 0:
-                continue
-            for product_id, quantity in other_vector.items():
-                if product_id in candidate_ids:
-                    collaborative_raw[product_id] += similarity * quantity
+    catalog = {p.id: p for p in available}
+    ranked_ids = sorted(candidate_ids,
+                        key=lambda pid: (hybrid_score(pid), counts.get(pid, (0, 0))[0],
+                                         counts.get(pid, (0, 0))[1], -pid),
+                        reverse=True)
+    return [catalog[pid] for pid in ranked_ids[:limit] if pid in catalog]
 
-    # If interaction overlap is sparse, use same-RFM-segment peers as a gentle fallback.
-    if not collaborative_raw and not rfm.empty:
-        target_rows = rfm[rfm["user_id"] == target_user_id]
-        if not target_rows.empty:
-            segment = target_rows["Segment"].iloc[0]
-            peer_ids = set(rfm[(rfm["Segment"] == segment) & (rfm["user_id"] != target_user_id)]["user_id"].tolist())
-            for other_user_id in peer_ids:
-                for product_id, quantity in user_item_matrix.get(other_user_id, {}).items():
-                    if product_id in candidate_ids:
-                        collaborative_raw[product_id] += quantity
-
-    popularity_counts = _get_popularity_counts(orders, OrderItem)
-    max_collaborative = max((collaborative_raw.get(pid, 0) for pid in candidate_ids), default=0)
-    max_popularity = max((popularity_counts.get(pid, 0) for pid in candidate_ids), default=0)
-
-    scored = []
-    for pid in candidate_ids:
-        product = product_map[pid]
-        collaborative_score = collaborative_raw.get(pid, 0) / max_collaborative if max_collaborative else 0.0
-        content_score = _content_score(product, bought_products)
-        popularity_score = popularity_counts.get(pid, 0) / max_popularity if max_popularity else 0.0
-        hybrid_score = (
-            COLLABORATIVE_WEIGHT * collaborative_score
-            + CONTENT_WEIGHT * content_score
-            + POPULARITY_WEIGHT * popularity_score
-        )
-        scored.append((hybrid_score, pid))
-
-    scored.sort(key=lambda pair: (-pair[0], pair[1]))
-    ranked_ids = [pid for _, pid in scored]
-    return _diversify_ranked_products(ranked_ids, product_map, RECOMMENDATION_LIMIT)
+def popular_for_new_customer(gender, available, items):
+    """Rank eligible products by non-cancelled units sold, then order count."""
+    sold = Counter()
+    baskets = defaultdict(set)
+    for item in items:
+        quantity = int(_safe_float(item.quantity))
+        if quantity > 0 and item.product_id is not None:
+            sold[item.product_id] += quantity
+            baskets[item.product_id].add(item.order_id)
+    eligible = [p for p in available if matches_gender(p, gender)]
+    ranked = [p for p in eligible if sold[p.id]]
+    if not ranked:
+        ranked = [p for p in eligible if p.is_hot]
+    ranked.sort(key=lambda p: (-sold[p.id], -len(baskets[p.id]), p.id))
+    return [p.id for p in ranked[:POPULAR_LIMIT]]
 
 
-def get_popular_recommendations(orders, OrderItem, Product, exclude_ids=None, limit=4):
-    """Popularity fallback for new customers and incomplete recommendation lists."""
-    exclude_ids = exclude_ids or set()
-    available_products = get_available_products(Product)
-    popularity = _get_popularity_counts(orders, OrderItem)
-    product_map = {p.id: p for p in available_products}
-    candidate_ids = [pid for pid in product_map if pid not in exclude_ids]
-    candidate_ids.sort(key=lambda pid: (-popularity.get(pid, 0), pid))
-    return _diversify_ranked_products(candidate_ids, product_map, limit)
+def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target_user_id=None, target_gender=None):
+    users = {u.id: u for u in User.query.filter_by(is_admin=False)}
+    orders = [o for o in Order.query.all() if o.user_id in users and _order_is_usable(o)]
+    rfm = perform_customer_clustering(get_rfm_data(orders))
+    analysis = rfm.set_index("user_id").to_dict("index")
+    user = users.get(target_user_id)
+    if not user or user.gender not in ("Male", "Female"):
+        return [], analysis
+    items = _get_order_items(orders, OrderItem)
+    matrix = _build_user_item_matrix(orders, OrderItem)
+    catalog = {p.id: p for p in Product.query.all()}
+    available = [p for p in get_available_products(Product) if p.variants]
+    segments = dict(zip(rfm.user_id, rfm.Segment))
+    uid = user.id
+    purchases = sum(o.user_id == uid for o in orders)
+    if purchases == 0:
+        return popular_for_new_customer(user.gender, available, items), analysis
+    # Separate preference sources. Pending must not outrank a confirmed type.
+    own = {o.id: o for o in orders if o.user_id == uid}
+    confirmed, pending = Counter(), Counter()
+    confirmed_recent, pending_recent = {}, {}
+    for item in items:
+        order = own.get(item.order_id)
+        p = catalog.get(item.product_id)
+        if not order or not p or not matches_gender(p, user.gender) or not get_product_type_key(p):
+            continue
+        status = _clean(order.status)
+        if status in CONFIRMED_STATES:
+            history, recent = confirmed, confirmed_recent
+        elif status == 'pending':
+            history, recent = pending, pending_recent
+        else:
+            continue
+        history[p.id] += max(1, item.quantity or 1)
+        key = (order.created_at or datetime.min, order.id)
+        recent[p.id] = max(key, recent.get(p.id, key))
 
+    eligible = {p.id for p in available if p.target_group in ('All', user.customer_group)}
+    selected = []
+    for history, recent, is_pending in ((confirmed, confirmed_recent, False),
+                                       (pending, pending_recent, True)):
+        if not history or len(selected) >= SELECTED_MIN:
+            continue
+        matrix[uid] = history
+        rows = signals(uid, user.gender, matrix, catalog, available, segments)
+        source = [o for o in orders if o.user_id != uid or
+                  (_clean(o.status) == 'pending' if is_pending else _clean(o.status) in CONFIRMED_STATES)]
+        prior = PRIORS[segments.get(uid, "New/Occasional")]
+        if sum(o.user_id == uid for o in source) <= 2:
+            prior = (.4 * prior[0], .6 + .4 * prior[1], .4 * prior[2])
+        weights = calibrated_weights(uid, user.gender, source, items, catalog, available, prior)
 
-def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target_user_id=None):
-    """Main entry point; signature and (recommendations, segments) return are unchanged."""
-    orders = Order.query.filter(Order.status != "Cancelled").all()
-    rfm = get_rfm_data(orders)
+        def score(pid):
+            return sum(a*b for a, b in zip(rows[pid], weights)), rows[pid][2], pid
 
-    if rfm.empty:
-        if target_user_id is not None:
-            return get_popular_recommendations(orders, OrderItem, Product, limit=RECOMMENDATION_LIMIT), {}
-        return [], {}
-
-    rfm = perform_customer_clustering(rfm)
-    segments = {}
-    for _, row in rfm.iterrows():
-        user = User.query.get(int(row["user_id"]))
-        if user:
-            segments[user.name] = row["Segment"]
-
-    # Admin dashboard: return customer segments only, as before.
-    if target_user_id is None:
-        return [], segments
-
-    if target_user_id in set(rfm["user_id"].tolist()):
-        recommendations = generate_hybrid_recommendations(
-            target_user_id, orders, rfm, OrderItem, Product
-        )
-        bought_ids, _, _ = get_customer_purchase_data(target_user_id, orders, OrderItem, Product)
-    else:
-        recommendations = []
-        bought_ids = set()
-
-    # Fill remaining slots using popular products without repeating purchases/recommendations.
-    if len(recommendations) < RECOMMENDATION_LIMIT:
-        excluded = bought_ids | set(recommendations)
-        fallback = get_popular_recommendations(
-            orders, OrderItem, Product,
-            exclude_ids=excluded,
-            limit=RECOMMENDATION_LIMIT - len(recommendations),
-        )
-        recommendations.extend(fallback)
-
-    print("DEBUG target_user_id:", target_user_id)
-    print("DEBUG Hybrid Recommendations:", recommendations)
-    return recommendations[:RECOMMENDATION_LIMIT], segments
+        unseen = eligible.intersection(rows).difference(confirmed, pending, selected)
+        selected.extend(sorted(unseen, key=score, reverse=True)[:SELECTED_LIMIT - len(selected)])
+        if len(selected) < SELECTED_MIN:
+            repeats = eligible.intersection(recent).difference(selected)
+            selected.extend(sorted(repeats, key=recent.get, reverse=True)[:SELECTED_MIN - len(selected)])
+    return selected, analysis
