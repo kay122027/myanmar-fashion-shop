@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Edit Product — Kay Kay Online Shopping{% endblock %}
 {% block content %}
+{% from '_classification.html' import fields %}
 <div class="row justify-content-center">
     <div class="col-md-11 col-xl-9">
         <div class="boutique-card p-4 shadow-sm">
@@ -22,6 +23,10 @@
                             <option value="{{ c.id }}" {% if product.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
                         {% endfor %}
                     </select>
+                </div>
+
+                <div class="col-md-4">
+                    {{ fields(product) }}
                 </div>
 
                 <div class="col-md-4">
@@ -65,11 +70,6 @@
                     <input type="text" name="occasion" value="{{ product.occasion or '' }}" class="form-control">
                 </div>
                 
-                <div class="col-md-6">
-                    <label class="form-label small fw-semibold">ဘယ်ဖုံး / ညာဖုံး</label>
-                    <input type="text" name="side_style" value="{{ product.side_style or '' }}" class="form-control" placeholder="ဥပမာ - ဘယ်ဖုံး၊ ညာဖုံး">
-                </div>
-
                 <div class="col-md-12">
                     <label class="form-label small fw-semibold">Description</label>
                     <input type="text" name="description" value="{{ product.description or '' }}" class="form-control">
