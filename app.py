@@ -1473,11 +1473,12 @@ def initialize_database():
             db.session.execute(text("ALTER TABLE user ADD COLUMN gender VARCHAR(20)"))
         if 'target_gender' not in product_cols:
             db.session.execute(text("ALTER TABLE product ADD COLUMN target_gender VARCHAR(20) DEFAULT 'Unknown'"))
-        db.session.commit()
+        
         if 'confirmed_unisex' not in product_cols:
             db.session.execute(text("ALTER TABLE product ADD COLUMN confirmed_unisex BOOLEAN DEFAULT 0"))
         if 'garment_type' not in product_cols:
             db.session.execute(text("ALTER TABLE product ADD COLUMN garment_type VARCHAR(30)"))
+          db.session.commit()
         # Backward-compatible additive migration; existing data is preserved.
         from sqlalchemy import inspect, text
         inspector = inspect(db.engine)
@@ -1495,4 +1496,4 @@ def initialize_database():
 
 if __name__ == '__main__':
     initialize_database()
-    app.run(debug=os.environ.get('FLASK_DEBUG', '').strip() == '1')
+    app.run(...)
