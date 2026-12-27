@@ -1478,7 +1478,7 @@ def initialize_database():
             db.session.execute(text("ALTER TABLE product ADD COLUMN confirmed_unisex BOOLEAN DEFAULT 0"))
         if 'garment_type' not in product_cols:
             db.session.execute(text("ALTER TABLE product ADD COLUMN garment_type VARCHAR(30)"))
-          db.session.commit()
+        db.session.commit()
         # Backward-compatible additive migration; existing data is preserved.
         from sqlalchemy import inspect, text
         inspector = inspect(db.engine)
