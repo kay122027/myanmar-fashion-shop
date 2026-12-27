@@ -10,7 +10,7 @@
     ('ပွဲတက်ဝတ်စုံ', 'Occasion Wear', 'formal')
 ] %}
 {% set slides = [
-    ('uploads/homepage_reference_hero.webp', 'Myanmar Traditional Dress Fashion', 'Kay Kay', 'Online Shopping', 'မြန်မာ့ရိုးရာဝတ်စုံများကို စိတ်ကြိုက်ရွေးချယ်ဝယ်ယူလိုက်ပါ။', 'Shop Collection', none),
+    ('uploads/hero_banner.png', 'Myanmar Traditional Dress Fashion', 'Kay Kay', 'Online Shopping', 'မြန်မာ့ရိုးရာဝတ်စုံများကို စိတ်ကြိုက်ရွေးချယ်ဝယ်ယူလိုက်ပါ။', 'Shop Collection', none),
     ('images/ceremony.webp', 'Occasion wear', 'Golden', 'Moments', 'အထူးနေ့ရက်များအတွက် ပွဲတက်ဝတ်စုံများကို ရွေးချယ်လိုက်ပါ။', 'Shop Occasion Wear', 'ပွဲတက်ဝတ်စုံ'),
     ('images/tailoring.webp', 'Men’s traditional wear', 'Classic', 'Menswear', 'အမျိုးသားများအတွက် မြန်မာ့ရိုးရာဝတ်စုံများကို ရှာဖွေလိုက်ပါ။', 'Shop Men’s Wear', 'For male')
 ] %}
@@ -19,6 +19,7 @@
     {% for image, kicker, line, accent, text, label, category in slides %}
     <article class="campaign-slide{% if loop.first %} reference-hero{% endif %}" {% if not loop.first %}hidden{% endif %} aria-label="{{ loop.index }} of {{ loop.length }}">
       <img src="{{ url_for('static', filename=image) }}" alt="" fetchpriority="{{ 'high' if loop.first else 'low' }}">
+
       
       <div class="frame hero-content">
         <div class="eyebrow">{{ kicker }}</div>
