@@ -34,13 +34,17 @@
   </span>
 {%- endmacro %}
 
-{% macro product_grid(items) -%}
+{% macro product_grid(items, ordered=(), pending=(), units=none) -%}
 <div class="product-grid">
   {% for p in items %}
     <a class="piece" href="{{ url_for('product_detail', id=p.id) }}">
       <div class="piece-image">
         {{ product_image(p) }}
-        {% if p.discount_price or p.is_hot %}
+        {% if units and p.id in units %}
+          <span class="piece-label" lang="my">မှာယူထားမှု {{ units[p.id] }} ထည်</span>
+        {% elif p.id in ordered %}
+          <span class="piece-label">{{ 'Pending · မှာထားဆဲ' if p.id in pending else 'ဝယ်ဖူးသည်' }}</span>
+        {% elif p.discount_price or p.is_hot %}
           <span class="piece-label">{{ 'Sale' if p.discount_price else 'Popular' }}</span>
         {% endif %}
         <span class="piece-open">{% if session.get('is_admin') %}View detail{% else %}{{ icon('bag') }} Choose size{% endif %}</span>
