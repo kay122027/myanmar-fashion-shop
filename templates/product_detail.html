@@ -44,14 +44,20 @@
           <summary class="fw-semibold py-1">{{ v.size }} Size အချက်အလက် ကြည့်ရန်</summary>
           <div class="table-responsive mt-2">
             <table class="table table-sm table-bordered align-middle mb-0">
-              <tbody>
-                <tr><th>Weight (lb)</th><td>{{ v.weight_range or 'မသတ်မှတ်ရသေး' }}</td></tr>
-                <tr><th>ရင် (Bust)</th><td>{{ v.bust or '—' }} inch</td></tr>
-                <tr><th>ခါး (Waist)</th><td>{{ v.waist or '—' }} inch</td></tr>
-                <tr><th>တင် (Hip)</th><td>{{ v.hip or '—' }} inch</td></tr>
-                <tr><th>ဘယ်ဖုံး (Left Cup)</th><td>{{ v.left_cup or '—' }} inch</td></tr>
-                <tr><th>ညာဖုံး (Right Cup)</th><td>{{ v.right_cup or '—' }} inch</td></tr>
-              </tbody>
+{% set tg = (product.target_group or '')|lower %}
+{% set cn = (product.category.name if product.category else '')|lower %}
+{% set is_male = ('male' in tg or 'male' in cn) and ('female' not in tg) and ('female' not in cn) %}
+
+<tbody>
+  <tr><th>Weight (lb)</th><td>{{ v.weight_range or 'သတ်မှတ်ရသေး' }}</td></tr>
+  {% if not is_male %}
+    <tr><th>ရင် (Bust)</th><td>{{ v.bust or '-' }} inch</td></tr>
+    <tr><th>ခါး (Waist)</th><td>{{ v.waist or '-' }} inch</td></tr>
+    <tr><th>တင် (Hip)</th><td>{{ v.hip or '-' }} inch</td></tr>
+    <tr><th>ဘယ်ဖက်ခွက် (Left Cup)</th><td>{{ v.left_cup or '-' }} inch</td></tr>
+    <tr><th>ညာဖက်ခွက် (Right Cup)</th><td>{{ v.right_cup or '-' }} inch</td></tr>
+  {% endif %}
+</tbody>
             </table>
           </div>
         </details>
