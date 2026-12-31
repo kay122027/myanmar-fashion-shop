@@ -19,8 +19,7 @@
     {% for image, kicker, line, accent, text, label, category in slides %}
     <article class="campaign-slide{% if loop.first %} reference-hero{% endif %}" {% if not loop.first %}hidden{% endif %} aria-label="{{ loop.index }} of {{ loop.length }}">
       <img src="{{ url_for('static', filename=image) }}" alt="" fetchpriority="{{ 'high' if loop.first else 'low' }}">
-
-      
+      {% if loop.first %}<a class="reference-hero-button" href="{{ url_for('index') }}" aria-label="Shop Collection">Shop Collection <span aria-hidden="true">→</span></a>{% endif %}
       <div class="frame hero-content">
         <div class="eyebrow">{{ kicker }}</div>
         <h1>{{ line }} <em>{{ accent }}</em></h1>
