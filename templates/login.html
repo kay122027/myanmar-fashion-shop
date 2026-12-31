@@ -29,7 +29,7 @@
     {% elif mode == 'register' %}
       <div class="eyebrow">Kay Kay Online Shopping</div>
       <h1 class="page-title">{{ 'Verify your email' if otp_sent else 'Create account' }}</h1>
-      <!-- <p lang="my">{{ 'အီးမေးလ်ထဲမှ အတည်ပြုကုဒ်ကို ထည့်ပါ။' if otp_sent else 'အဖွဲ့ဝင်အသစ်အဖြစ် စတင်လိုက်ပါ။' }}</p>
+      <p lang="my">{{ 'အီးမေးလ်ထဲမှ အတည်ပြုကုဒ်ကို ထည့်ပါ။' if otp_sent else 'အဖွဲ့ဝင်အသစ်အဖြစ် စတင်လိုက်ပါ။' }}</p>
       <form method="POST" action="{{ url_for('auth', mode='register') }}">
         <input type="hidden" name="action" value="register">
         {% if otp_sent %}
@@ -45,7 +45,7 @@
           <label for="name" class="form-label">Full name</label>
           <input id="name" type="text" name="name" placeholder="သင့်အမည်" autocomplete="name" class="form-control mb-3" required>
           <label for="gender" class="form-label">Gender / ကျား၊ မ</label>
-          <select id="gender" name="gender" class="form-select mb-3" required><option value="">ရွေးချယ်ပါ</option><option value="Male">Male / ကျား</option><option value="Female">Female / မ</option></select> -->
+          <select id="gender" name="gender" class="form-select mb-3" required><option value="">ရွေးချယ်ပါ</option><option value="Male">Male / ကျား</option><option value="Female">Female / မ</option></select>
           <label for="email" class="form-label">Email address</label>
           <input id="email" type="email" name="email" placeholder="example@gmail.com" autocomplete="email" class="form-control mb-3" required>
           <label for="password" class="form-label">Password</label>
