@@ -3,7 +3,7 @@
 <label class="small d-block">Product for
 <select name="target_gender" class="form-select" required>
 <option value="">Choose / စစ်ဆေးရန်</option>
-{% for g in ['Male','Female','Unisex','Unknown'] %}<option value="{{ g }}" {{ 'selected' if gender == g }}>{{ 'Unisex · နှစ်မျိုးလုံးဝတ်နိုင်ကြောင်း အတည်ပြုသည်' if g == 'Unisex' else g }}</option>{% endfor %}
+{% for g in ['Male','Female','Child','Unisex','Unknown'] %}<option value="{{ g }}" {{ 'selected' if gender == g }}>{{ 'Unisex · နှစ်မျိုးလုံးဝတ်နိုင်ကြောင်း အတည်ပြုသည်' if g == 'Unisex' else g }}</option>{% endfor %}
 </select></label>
 <label class="small d-block mt-2">Garment type
 <select name="garment_type" class="form-select">
