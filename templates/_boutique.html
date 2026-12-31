@@ -17,7 +17,7 @@
 {% macro brand() -%}
 <a href="{{ url_for('home') }}" class="brand" aria-label="Kay Kay Online Shopping home">
   <img src="{{ url_for('static', filename='images/lotus.svg') }}" width="50" height="44" alt="">
-  <span>Myanmar Traditional Dress<small>Online Shopping</small></span>
+  <span>Myanmar Traditional Dress <small>Online Shopping</small></span>
 </a>
 {%- endmacro %}
 
@@ -40,12 +40,14 @@
     <a class="piece" href="{{ url_for('product_detail', id=p.id) }}">
       <div class="piece-image">
         {{ product_image(p) }}
-        {% if units and p.id in units %}
+        {% if p.is_hot %}
+          <span class="piece-label" lang="en">🔥 HOT</span>
+        {% elif units and p.id in units %}
           <span class="piece-label" lang="my">မှာယူထားမှု {{ units[p.id] }} ထည်</span>
         {% elif p.id in ordered %}
           <span class="piece-label">{{ 'Pending · မှာထားဆဲ' if p.id in pending else 'ဝယ်ဖူးသည်' }}</span>
-        {% elif p.discount_price or p.is_hot %}
-          <span class="piece-label">{{ 'Sale' if p.discount_price else 'Popular' }}</span>
+        {% elif p.discount_price %}
+          <span class="piece-label">Sale</span>
         {% endif %}
         <span class="piece-open">{% if session.get('is_admin') %}View detail{% else %}{{ icon('bag') }} Choose size{% endif %}</span>
       </div>
