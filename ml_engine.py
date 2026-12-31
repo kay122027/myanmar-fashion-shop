@@ -54,28 +54,51 @@ LEGACY_TYPES = {
 
 
 def get_product_type_key(product):
-    """Classify by explicit category name; unknown categories stay isolated.
+    """Return a normalized garment type without trusting generic product names.
 
-    Product names in this database are often generic (for example, every item
-    may be named 'myanmar dress'), so they must not override the category.
+    Admin-entered garment_type is authoritative. Category names are checked
+    next; legacy image hints are used only for the old mixed "For male"
+    category. A product name is the final fallback for informative names.
     """
     import re
-    explicit = getattr(product, "garment_type", None)
+
+    def find_type(value):
+        label = _clean(value)
+        if not label:
+            return None
+        # Normalize explicit values such as "Shirt", " shirt ", or "Longyi".
+        compact = label.replace("_", " ").replace("-", " ")
+        for key, aliases in _PRODUCT_TYPE_ALIASES.items():
+            for alias in aliases:
+                alias_clean = _clean(alias)
+                if alias_clean.isascii():
+                    if re.search(r"(?<![a-z0-9])" + re.escape(alias_clean) + r"s?(?![a-z0-9])", compact):
+                        return key
+                elif alias_clean in compact:
+                    return key
+        return None
+
+    explicit = find_type(getattr(product, "garment_type", None))
     if explicit:
-        return explicit if explicit in _PRODUCT_TYPE_ALIASES else None
+        return explicit
+    if _clean(getattr(product, "garment_type", None)):
+        return None
+
     category = getattr(product, "category", None)
-    if _clean(getattr(category, "name", "")) == "for male":
+    category_name = _clean(getattr(category, "name", ""))
+    category_type = find_type(category_name)
+    if category_type:
+        return category_type
+
+    if category_name == "for male":
         hint = LEGACY_TYPES.get(getattr(product, "image", None))
         if hint:
             return hint
-    for label in (getattr(category, "name", ""), getattr(product, "name", "")):
-        label = _clean(label)
-        matches = {key for key, aliases in _PRODUCT_TYPE_ALIASES.items()
-                   for a in aliases if (re.search(r"\b" + a + r"s?\b", label)
-                                        if a.isascii() else a in label)}
-        if matches:
-            return next(iter(matches)) if len(matches) == 1 else None
-    return None
+        # "For male" is an audience label, not a garment type. Do not let a
+        # generic name such as "Myanmar dress" misclassify these legacy rows.
+        return None
+
+    return find_type(getattr(product, "name", ""))
 
 
 def get_customer_product_types(target_user_id, orders, OrderItem, Product):
@@ -317,16 +340,16 @@ def get_product_popularity(orders, OrderItem):
 
 
 def _attribute_similarity(candidate, purchased):
-    """Compare a candidate shirt with the customer's previously bought shirts."""
+    """Compare catalog attributes, including product gender (not account gender)."""
     weights = {
         "category_id": 0.10,
-        "fabric": 0.28,
+        "fabric": 0.25,
         "color": 0.12,
-        "pattern": 0.28,
-        "occasion": 0.08,
+        "pattern": 0.25,
+        "occasion": 0.07,
         "side_style": 0.04,
     }
-    total_weight = sum(weights.values()) + 0.10
+    total_weight = sum(weights.values()) + 0.10 + 0.07
     score = 0.0
     for field, weight in weights.items():
         candidate_value = _clean(getattr(candidate, field, None))
@@ -334,10 +357,19 @@ def _attribute_similarity(candidate, purchased):
         if candidate_value and purchased_value and candidate_value == purchased_value:
             score += weight
 
+    candidate_gender = _clean(getattr(candidate, "target_gender", None))
+    purchased_gender = _clean(getattr(purchased, "target_gender", None))
+    if candidate_gender and purchased_gender:
+        if candidate_gender == purchased_gender:
+            score += 0.10
+        elif candidate_gender == "unisex" and getattr(candidate, "confirmed_unisex", False):
+            score += 0.05
+        elif purchased_gender == "unisex" and getattr(purchased, "confirmed_unisex", False):
+            score += 0.05
+
     candidate_price = _safe_float(getattr(candidate, "discount_price", None) or getattr(candidate, "price", 0))
     purchased_price = _safe_float(getattr(purchased, "discount_price", None) or getattr(purchased, "price", 0))
     if candidate_price > 0 and purchased_price > 0:
-        # Price match fades smoothly as the price gap grows.
         price_similarity = max(0.0, 1.0 - abs(candidate_price - purchased_price) / max(candidate_price, purchased_price))
         score += 0.10 * price_similarity
     return min(score / total_weight, 1.0)
@@ -361,12 +393,33 @@ def matches_gender(p, gender):
         target == gender.lower() or (target == "unisex" and getattr(p, "confirmed_unisex", False)))
 
 
+def matches_any_gender(p):
+    """Allow recommendation learning across Male, Female and Unisex catalog items."""
+    return _clean(getattr(p, "target_gender", "")) in ("male", "female", "unisex", "all", "")
+
+
+def _same_purchased_gender(candidate, purchased):
+    """Match a recommendation to the gender of an actually purchased item.
+
+    The account's profile gender is intentionally not consulted. A confirmed
+    Unisex item may match either a Male or Female purchase, but a Male item
+    must not be recommended from Female purchase history (or vice versa).
+    """
+    candidate_gender = _clean(getattr(candidate, "target_gender", ""))
+    purchased_gender = _clean(getattr(purchased, "target_gender", ""))
+    if candidate_gender == purchased_gender and candidate_gender in ("male", "female", "unisex"):
+        return True
+    return (candidate_gender == "unisex"
+            and bool(getattr(candidate, "confirmed_unisex", False))
+            and purchased_gender in ("male", "female"))
+
+
 def signals(uid, gender, matrix, catalog, available, segments):
     history = matrix.get(uid, {})
     references = defaultdict(list)
     for pid in history:
         p = catalog.get(pid)
-        if p and matches_gender(p, gender) and get_product_type_key(p):
+        if p and matches_any_gender(p) and get_product_type_key(p):
             references[get_product_type_key(p)].append(p)
     peers, popular = Counter(), Counter()
     for other, basket in matrix.items():
@@ -381,9 +434,22 @@ def signals(uid, gender, matrix, catalog, available, segments):
     scores = {}
     for p in available:
         kind = get_product_type_key(p)
-        if p.id in history or not matches_gender(p, gender) or kind not in references:
+        if p.id in history or not matches_any_gender(p) or kind not in references:
             continue
-        scores[p.id] = (peers[p.id], _content_score(p, references[kind]), popular[p.id])
+        # Match both garment type and the gender(s) present in purchase history.
+        # This preserves recommendations for customers who bought both Men's
+        # and Women's items, without using the account profile gender.
+        matching_references = [bought for bought in references[kind]
+                               if _same_purchased_gender(p, bought)]
+        if not matching_references:
+            continue
+        scores[p.id] = (peers[p.id], _content_score(p, matching_references), popular[p.id])
+    # A customer may have bought only unknown/unclassified product types, or
+    # there may be no in-stock unseen products of the matching type. In either
+    # case return an empty recommendation set instead of raising max() on an
+    # empty sequence and breaking the shop page.
+    if not scores:
+        return {}
     peaks = [max(col) or 1 for col in zip(*scores.values())]
     return {pid: tuple(x/y for x, y in zip(row, peaks)) for pid, row in scores.items()}
 
@@ -572,7 +638,7 @@ def popular_for_new_customer(gender, available, items):
         if quantity > 0 and item.product_id is not None:
             sold[item.product_id] += quantity
             baskets[item.product_id].add(item.order_id)
-    eligible = [p for p in available if matches_gender(p, gender)]
+    eligible = [p for p in available if matches_any_gender(p)]
     ranked = [p for p in eligible if sold[p.id]]
     if not ranked:
         ranked = [p for p in eligible if p.is_hot]
@@ -586,7 +652,7 @@ def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target
     rfm = perform_customer_clustering(get_rfm_data(orders))
     analysis = rfm.set_index("user_id").to_dict("index")
     user = users.get(target_user_id)
-    if not user or user.gender not in ("Male", "Female"):
+    if not user:
         return [], analysis
     items = _get_order_items(orders, OrderItem)
     matrix = _build_user_item_matrix(orders, OrderItem)
@@ -604,7 +670,7 @@ def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target
     for item in items:
         order = own.get(item.order_id)
         p = catalog.get(item.product_id)
-        if not order or not p or not matches_gender(p, user.gender) or not get_product_type_key(p):
+        if not order or not p or not matches_any_gender(p) or not get_product_type_key(p):
             continue
         status = _clean(order.status)
         if status in CONFIRMED_STATES:
@@ -617,7 +683,16 @@ def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target
         key = (order.created_at or datetime.min, order.id)
         recent[p.id] = max(key, recent.get(p.id, key))
 
-    eligible = {p.id for p in available if p.target_group in ('All', user.customer_group)}
+    # Customer tier controls eligibility only. Do not filter this list by the
+    # account's Male/Female value: a customer who bought products for multiple
+    # genders should receive recommendations learned from all those purchases.
+    customer_group = _clean(getattr(user, "customer_group", "new"))
+    eligible = {
+        p.id for p in available
+        if _clean(getattr(p, "target_group", "all")) in ("all", customer_group)
+        and matches_any_gender(p)
+        and get_product_type_key(p)
+    }
     selected = []
     for history, recent, is_pending in ((confirmed, confirmed_recent, False),
                                        (pending, pending_recent, True)):
@@ -637,7 +712,6 @@ def get_recommendations_and_segments(db, User, Order, OrderItem, Product, target
 
         unseen = eligible.intersection(rows).difference(confirmed, pending, selected)
         selected.extend(sorted(unseen, key=score, reverse=True)[:SELECTED_LIMIT - len(selected)])
-        if len(selected) < SELECTED_MIN:
-            repeats = eligible.intersection(recent).difference(selected)
-            selected.extend(sorted(repeats, key=recent.get, reverse=True)[:SELECTED_MIN - len(selected)])
+        # Do not backfill with previously purchased products. If fewer than
+        # SELECTED_MIN eligible unseen matches exist, show fewer cards.
     return selected, analysis
