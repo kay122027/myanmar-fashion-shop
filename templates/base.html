@@ -93,7 +93,7 @@
 <footer class="site-footer">
   <div class="frame">
     {{ brand() }}
-    
+    <small>© 2026 Kay Kay Online Shopping</small>
     <nav aria-label="Footer">
       <a href="{{ url_for('index') }}">Shop</a>
       {% if not session.get('is_admin') %}<a href="{{ url_for('view_cart') }}">Cart</a>{% endif %}
