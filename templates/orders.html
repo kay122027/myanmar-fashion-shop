@@ -1,82 +1,56 @@
 {% extends 'base.html' %}
-{% from '_boutique.html' import product_image, price %}
-{% block title %}{{ product.name }} — Kay Kay Online Shopping{% endblock %}
+{% from '_boutique.html' import product_image %}
+{% block title %}My Orders — Kay Kay Online Shopping{% endblock %}
 {% block content %}
-<nav class="crumbs" aria-label="Breadcrumb">
-  <a href="{{ url_for('index') }}">Shop</a>
-  {% if product.category %}
-    {{ icon('right') }}
-    <a href="{{ url_for('index', category=product.category_id) }}">{{ product.category.name }}</a>
-  {% endif %}
-  {{ icon('right') }} <span>{{ product.name }}</span>
-</nav>
-<article class="product-detail">
-  <div class="detail-photo">{{ product_image(product, false) }}</div>
-  <div class="detail-info">
-    {% if product.category %}<div class="eyebrow">{{ product.category.name }}</div>{% endif %}
-    <h1 class="page-title">{{ product.name }}</h1>
-    {{ price(product) }}
-    {% if product.description %}<p class="description" lang="my">{{ product.description }}</p>{% endif %}
-    <dl>
-      {% for label, value in [('Fabric', product.fabric), ('Color', product.color), ('Pattern', product.pattern), ('Occasion', product.occasion)] if value %}
-        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
-      {% endfor %}
-    </dl>
-    {% set available = product.variants | selectattr('stock') | selectattr('stock', 'gt', 0) | list %}
-    {% if session.get('is_admin') %}
-      <div class="border rounded-3 p-3 mt-3">
-        <h2 class="h6">Product details (Admin view)</h2>
-        <p class="small text-muted mb-2">Customer purchase controls are hidden in the Admin view.</p>
-        {% if product.variants %}
-          <div class="d-flex flex-wrap gap-2">
-            {% for v in product.variants %}
-              <span class="badge bg-light text-dark border">{{ v.size }} · {{ v.stock or 0 }} left</span>
-            {% endfor %}
-          </div>
-        {% else %}<span class="small text-muted">No size variants</span>{% endif %}
+<div class="section-heading">
+  <h1 class="page-title">My Orders</h1>
+  <a class="text-link" href="{{ url_for('index') }}">Shop more {{ icon('arrow') }}</a>
+</div>
+{% for order in orders %}
+  <article class="boutique-card mb-4">
+    <div class="section-heading flex-wrap">
+      <div>
+        <h2 class="checkout-title p-0 m-0 border-0">Order #{{ order.id }}</h2>
+        {% if order.created_at %}<small class="text-muted">{{ order.created_at.strftime('%d %b %Y · %H:%M') }}</small>{% endif %}
       </div>
-    {% elif available %}
-    {% set chosen = available | selectattr('size','equalto',request.args.get('size')) | first | default(available[0]) %}
-    <form method="post" action="{{ url_for('add_to_cart', product_id=product.id) }}">
-      <fieldset id="readySizeOptions" class="ready-picker">
-        <legend>Size <span lang="my">အရွယ်အစား ရွေးပါ</span></legend>
-        <div class="variant-list">
-          {% for v in product.variants %}
-            {% set stocked = (v.stock or 0) > 0 %}
-            <input type="radio" name="size" class="visually-hidden" id="size-{{ v.id }}"
-                   value="{{ v.size }}" data-stock="{{ v.stock or 0 }}" required
-                   {{ 'checked' if v == chosen }} {{ 'disabled' if not stocked }}>
-            <label class="variant-choice" for="size-{{ v.id }}">{{ v.size }}
-              <span>{{ v.stock if stocked else 'Sold out' }}<span class="visually-hidden">{{ ' left' if stocked }}</span></span>
-            </label>
-          {% endfor %}
+      <span class="order-status">{{ order.status }}</span>
+    </div>
+    {% for item in order.items %}
+      <div class="cart-row">
+        <div class="cart-thumb">
+          {% if item.product %}
+            <a href="{{ url_for('product_detail', id=item.product.id) }}">{{ product_image(item.product) }}</a>
+          {% else %}
+            <img src="{{ url_for('static', filename='images/lotus.svg') }}" alt="">
+          {% endif %}
         </div>
-        <div class="ready-guides" aria-live="polite">
-          {% for v in available %}
-            <section class="ready-guide" data-for="size-{{ v.id }}">
-              <div><strong>Size {{ v.size }}</strong><span lang="my">လက်ကျန် {{ v.stock }} ထည်</span></div>
-              {% if v.weight_range or v.bust or v.waist or v.hip or v.shoulder %}
-                <ul>
-                  {% for label, value, unit in [('ကိုယ်အလေးချိန်',v.weight_range,' lb'),('ရင်',v.bust,'″'),('ခါး',v.waist,'″'),('တင်',v.hip,'″'),('ပခုံး',v.shoulder,'″')] if value %}
-                    <li>{{ label }} <b>{{ value }}{{ unit }}</b></li>
-                  {% endfor %}
-                </ul>
-              {% else %}
-                <small lang="my">ဒီ Size အတွက် အတိုင်းအတာ မသတ်မှတ်ရသေးပါ။</small>
-              {% endif %}
-            </section>
-          {% endfor %}
+        <div class="cart-caption">
+          <strong>{{ item.product.name if item.product else 'Item' }}</strong>
+          <small>{% if item.size == 'Custom' %}Custom Size · ကိုယ်တိုင်းအတိုင်း{% else %}Size {{ item.size }}{% endif %} · Qty {{ item.quantity }}</small>
+          {% if item.size == 'Custom' %}
+          <small>ရင် {{ item.bust or '—' }}″ · ခါး {{ item.waist or '—' }}″ · တင် {{ item.hip or '—' }}″</small>
+                      <small>အရှည် {{ item.length }}″ · ပခုံးအကျယ် {{ item.shoulder }}″ · လက် {{ item.sleeve_length }}″</small>
+          {% endif %}
         </div>
-      </fieldset>
-      <div class="buy-row">
-        <div><label for="quantity" class="form-label">Quantity</label><div class="stepper"><button type="button" onclick="document.getElementById('quantity').stepDown()" aria-label="Decrease quantity">−</button><input id="quantity" type="number" name="quantity" value="1" min="1" class="form-control" required><button type="button" onclick="document.getElementById('quantity').stepUp()" aria-label="Increase quantity">+</button></div></div>
-        <button class="action-link" type="submit">{{ icon('bag') }} Add to Cart</button>
+        {% set unit_price = item.price if item.price is not none else (item.product.price if item.product else 0) %}
+        <span class="price">{{ "{:,}".format((unit_price or 0) * (item.quantity or 1)) }} Ks</span>
       </div>
-    </form>
-    {% else %}
-      <p class="fw-semibold">Sold out</p>
-      <a class="text-link" href="{{ url_for('index') }}">Continue shopping {{ icon('arrow') }}</a>
-    {% endif %}
+    {% endfor %}
+    <div class="order-amounts">
+      <small>
+        Subtotal {{ "{:,}".format(order.subtotal_amount or 0) }} Ks · Discount ({{ order.discount_percent or 0 }}%) −{{ "{:,}".format(order.discount_amount or 0) }} Ks
+        {% set extra_off = (order.subtotal_amount or 0) - (order.discount_amount or 0) - (order.total_amount or 0) %}
+        {% if extra_off > 0 %} · VVIP gift −{{ "{:,}".format(extra_off|int) }} Ks{% endif %}
+      </small>
+      <span class="price">Total {{ "{:,}".format(order.total_amount or 0) }} Ks</span>
+    </div>
+  </article>
+{% else %}
+  <div class="empty-state">
+    {{ icon('bag') }}
+    <h2>No orders yet</h2>
+    <p lang="my">ဝယ်ယူခဲ့သော Order မှတ်တမ်း မရှိသေးပါ။</p>
+    <a href="{{ url_for('index') }}" class="action-link">Shop Collection {{ icon('arrow') }}</a>
   </div>
-</article>
+{% endfor %}
 {% endblock %}
