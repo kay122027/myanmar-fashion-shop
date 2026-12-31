@@ -982,10 +982,10 @@ def auth():
             #     db.session.commit()
             #     session.pop('pending_register', None)
 
-                flash('Register အောင်မြင်ပါသည်။ Login ဝင်နိုင်ပါပြီ။', 'success')
-                return redirect(url_for('auth', mode='login'))
+            #     flash('Register အောင်မြင်ပါသည်။ Login ဝင်နိုင်ပါပြီ။', 'success')
+            #     return redirect(url_for('auth', mode='login'))
 
-            name = (request.form.get('name') or '').strip()
+            # name = (request.form.get('name') or '').strip()
             reg_email = (request.form.get('email') or '').strip().lower()
             reg_password = request.form.get('password') or ''
             reg_gender = (request.form.get('gender') or '').strip()
@@ -998,14 +998,14 @@ def auth():
             #     flash('Gmail အကောင့်အစစ် (@gmail.com) ကိုသာ ထည့်သွင်းပါ။', 'danger')
             #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            # is_valid, err_msg = validate_strong_password(reg_password)
-            # if not is_valid:
-            #     flash(err_msg, 'danger')
-            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            is_valid, err_msg = validate_strong_password(reg_password)
+            if not is_valid:
+                flash(err_msg, 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            # if User.query.filter_by(email=reg_email).first():
-            #     flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
-            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            if User.query.filter_by(email=reg_email).first():
+                flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
+                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
             user = User(
                 name=reg_name,
                 email=reg_email,
