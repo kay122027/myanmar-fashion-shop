@@ -935,35 +935,35 @@ def auth():
         email = request.form.get('email')
         password = request.form.get('password')
 
-        if action == 'register':
-            sub_step = request.form.get('sub_step', 'send_otp')
+        # if action == 'register':
+        #     sub_step = request.form.get('sub_step', 'send_otp')
 
-            if sub_step == 'verify_otp':
-                entered_otp = (request.form.get('otp') or '').strip()
-                pending = session.get('pending_register')
+        #     if sub_step == 'verify_otp':
+        #         entered_otp = (request.form.get('otp') or '').strip()
+        #         pending = session.get('pending_register')
 
-                if not pending or time.time() > pending.get('expires_at', 0):
-                    session.pop('pending_register', None)
-                    flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
-                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+        #         if not pending or time.time() > pending.get('expires_at', 0):
+        #             session.pop('pending_register', None)
+        #             flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+        #             return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-                if pending.get('attempts', 0) >= 5:
-                    session.pop('pending_register', None)
-                    flash('OTP မှားယွင်းမှု ၅ ကြိမ်ရှိသွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
-                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+        #         if pending.get('attempts', 0) >= 5:
+        #             session.pop('pending_register', None)
+        #             flash('OTP မှားယွင်းမှု ၅ ကြိမ်ရှိသွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+        #             return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-                entered_otp_hash = hmac.new(app.secret_key.encode('utf-8'), entered_otp.encode('utf-8'), hashlib.sha256).hexdigest()
-                if not hmac.compare_digest(entered_otp_hash, pending.get('otp_hash', '')):
-                    pending['attempts'] = pending.get('attempts', 0) + 1
-                    session['pending_register'] = pending
-                    flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
-                    return render_template(
-                        'login.html',
-                        mode='register',
-                        otp_sent=True,
-                        pending_email=pending.get('email'),
-                        current_user=get_current_user()
-                    )
+        #         entered_otp_hash = hmac.new(app.secret_key.encode('utf-8'), entered_otp.encode('utf-8'), hashlib.sha256).hexdigest()
+        #         if not hmac.compare_digest(entered_otp_hash, pending.get('otp_hash', '')):
+        #             pending['attempts'] = pending.get('attempts', 0) + 1
+        #             session['pending_register'] = pending
+        #             flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
+        #             return render_template(
+        #                 'login.html',
+        #                 mode='register',
+        #                 otp_sent=True,
+        #                 pending_email=pending.get('email'),
+        #                 current_user=get_current_user()
+        #             )
 
                 if User.query.filter_by(email=pending['email']).first():
                     session.pop('pending_register', None)
@@ -1007,34 +1007,34 @@ def auth():
                 flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
                 return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            otp_code = f"{secrets.randbelow(900000) + 100000}"
-            session['pending_register'] = {
-                'name': name,
-                'email': reg_email,
-                'password': generate_password_hash(reg_password),
-                'gender': reg_gender,
-                'otp_hash': hmac.new(app.secret_key.encode('utf-8'), otp_code.encode('utf-8'), hashlib.sha256).hexdigest(),
-                'created_at': time.time(),
-                'expires_at': time.time() + 300,
-                'attempts': 0,
-            }
+            # otp_code = f"{secrets.randbelow(900000) + 100000}"
+            # session['pending_register'] = {
+            #     'name': name,
+            #     'email': reg_email,
+            #     'password': generate_password_hash(reg_password),
+            #     'gender': reg_gender,
+            #     'otp_hash': hmac.new(app.secret_key.encode('utf-8'), otp_code.encode('utf-8'), hashlib.sha256).hexdigest(),
+            #     'created_at': time.time(),
+            #     'expires_at': time.time() + 300,
+            #     'attempts': 0,
+            # }
 
-            try:
-                send_register_otp_email(reg_email, otp_code)
-            except  Exception as e:
-                print (f"[ERROR] Register OTP send failed for  {reg_email}: {e}")
-                session.pop('pending_register', None)
-                flash('OTP ပို့မရပါ။ Gmail လိပ်စာ မှန်ကန်မှုရှိမရှိ စစ်ဆေးပါ။', 'danger')
-                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            # try:
+            #     send_register_otp_email(reg_email, otp_code)
+            # except  Exception as e:
+            #     print (f"[ERROR] Register OTP send failed for  {reg_email}: {e}")
+            #     session.pop('pending_register', None)
+            #     flash('OTP ပို့မရပါ။ Gmail လိပ်စာ မှန်ကန်မှုရှိမရှိ စစ်ဆေးပါ။', 'danger')
+            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            flash(f'{reg_email} သို့ OTP ပို့ပြီးပါပြီ။ Gmail ထဲရှိ OTP ကို ထည့်သွင်းပါ။', 'info')
-            return render_template(
-                'login.html',
-                mode='register',
-                otp_sent=True,
-                pending_email=reg_email,
-                current_user=get_current_user()
-            )
+            # flash(f'{reg_email} သို့ OTP ပို့ပြီးပါပြီ။ Gmail ထဲရှိ OTP ကို ထည့်သွင်းပါ။', 'info')
+            # return render_template(
+            #     'login.html',
+            #     mode='register',
+            #     otp_sent=True,
+            #     pending_email=reg_email,
+            #     current_user=get_current_user()
+            # )
 
         elif action == 'set_gender':
             user = User.query.get(session.get('user_id')) if session.get('user_id') else None
