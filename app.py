@@ -936,51 +936,51 @@ def auth():
         password = request.form.get('password')
 
         if action == 'register':
-            sub_step = request.form.get('sub_step', 'send_otp')
+            # sub_step = request.form.get('sub_step', 'send_otp')
 
-            if sub_step == 'verify_otp':
-                entered_otp = (request.form.get('otp') or '').strip()
-                pending = session.get('pending_register')
+            # if sub_step == 'verify_otp':
+            #     entered_otp = (request.form.get('otp') or '').strip()
+            #     pending = session.get('pending_register')
 
-                if not pending or time.time() > pending.get('expires_at', 0):
-                    session.pop('pending_register', None)
-                    flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
-                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            #     if not pending or time.time() > pending.get('expires_at', 0):
+            #         session.pop('pending_register', None)
+            #         flash('OTP သက်တမ်းကုန်သွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+            #         return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-                if pending.get('attempts', 0) >= 5:
-                    session.pop('pending_register', None)
-                    flash('OTP မှားယွင်းမှု ၅ ကြိမ်ရှိသွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
-                    return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            #     if pending.get('attempts', 0) >= 5:
+            #         session.pop('pending_register', None)
+            #         flash('OTP မှားယွင်းမှု ၅ ကြိမ်ရှိသွားပါပြီ။ Register ပြန်စတင်ပါ။', 'danger')
+            #         return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-                entered_otp_hash = hmac.new(app.secret_key.encode('utf-8'), entered_otp.encode('utf-8'), hashlib.sha256).hexdigest()
-                if not hmac.compare_digest(entered_otp_hash, pending.get('otp_hash', '')):
-                    pending['attempts'] = pending.get('attempts', 0) + 1
-                    session['pending_register'] = pending
-                    flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
-                    return render_template(
-                        'login.html',
-                        mode='register',
-                        otp_sent=True,
-                        pending_email=pending.get('email'),
-                        current_user=get_current_user()
-                    )
+            #     entered_otp_hash = hmac.new(app.secret_key.encode('utf-8'), entered_otp.encode('utf-8'), hashlib.sha256).hexdigest()
+            #     if not hmac.compare_digest(entered_otp_hash, pending.get('otp_hash', '')):
+            #         pending['attempts'] = pending.get('attempts', 0) + 1
+            #         session['pending_register'] = pending
+            #         flash('OTP မှားယွင်းနေပါသည်။ ထပ်မံစစ်ဆေးပါ။', 'danger')
+            #         return render_template(
+            #             'login.html',
+            #             mode='register',
+            #             otp_sent=True,
+            #             pending_email=pending.get('email'),
+            #             current_user=get_current_user()
+            #         )
 
-                if User.query.filter_by(email=pending['email']).first():
-                    session.pop('pending_register', None)
-                    flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
-                    return render_template('login.html', mode='login', current_user=get_current_user())
+            #     if User.query.filter_by(email=pending['email']).first():
+            #         session.pop('pending_register', None)
+            #         flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
+            #         return render_template('login.html', mode='login', current_user=get_current_user())
 
-                user = User(
-                    name=pending['name'],
-                    email=pending['email'],
-                    password=pending['password'],
-                    is_admin=False,
-                    customer_group='New',
-                    gender=pending.get('gender')
-                )
-                db.session.add(user)
-                db.session.commit()
-                session.pop('pending_register', None)
+            #     user = User(
+            #         name=pending['name'],
+            #         email=pending['email'],
+            #         password=pending['password'],
+            #         is_admin=False,
+            #         customer_group='New',
+            #         gender=pending.get('gender')
+            #     )
+            #     db.session.add(user)
+            #     db.session.commit()
+            #     session.pop('pending_register', None)
 
                 flash('Register အောင်မြင်ပါသည်။ Login ဝင်နိုင်ပါပြီ။', 'success')
                 return redirect(url_for('auth', mode='login'))
@@ -994,19 +994,31 @@ def auth():
                 flash('ကျား / မ ကို ရွေးချယ်ပေးပါ။', 'danger')
                 return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            if not reg_email.endswith('@gmail.com'):
-                flash('Gmail အကောင့်အစစ် (@gmail.com) ကိုသာ ထည့်သွင်းပါ။', 'danger')
-                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            # if not reg_email.endswith('@gmail.com'):
+            #     flash('Gmail အကောင့်အစစ် (@gmail.com) ကိုသာ ထည့်သွင်းပါ။', 'danger')
+            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            is_valid, err_msg = validate_strong_password(reg_password)
-            if not is_valid:
-                flash(err_msg, 'danger')
-                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            # is_valid, err_msg = validate_strong_password(reg_password)
+            # if not is_valid:
+            #     flash(err_msg, 'danger')
+            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
 
-            if User.query.filter_by(email=reg_email).first():
-                flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
-                return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
-
+            # if User.query.filter_by(email=reg_email).first():
+            #     flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
+            #     return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
+            user = User(
+                name=reg_name,
+                email=reg_email,
+                password=generate_password_hash(reg_password),
+                is_admin=False,
+                customer_group='New',
+                gender=reg_gender,
+            )
+            db.session.add(user)
+            db.session.commit()
+            session['user_id'] = user.id
+            flash('Account ဖန်တီးပြီးပါပြီ။', 'success')
+            return redirect(url_for('index'))
             # otp_code = f"{secrets.randbelow(900000) + 100000}"
             # session['pending_register'] = {
             #     'name': name,
@@ -1113,29 +1125,29 @@ def send_abandoned_cart_email(to_email, customer_name, item_names):
         print(f"[ERROR] Failed to send email to {to_email}: {e}")
 
 
-def send_register_otp_email(to_email, otp_code):
-    try:
-        msg = MIMEMultipart()
-        msg['From'] = f"kay kay online shopping <{ADMIN_EMAIL}>"
-        msg['To'] = to_email
-        msg['Subject'] = "kay kay online shopping - Account Verification OTP"
+# def send_register_otp_email(to_email, otp_code):
+#     try:
+#         msg = MIMEMultipart()
+#         msg['From'] = f"kay kay online shopping <{ADMIN_EMAIL}>"
+#         msg['To'] = to_email
+#         msg['Subject'] = "kay kay online shopping - Account Verification OTP"
 
-        body = (
-            f"မင်္ဂလာပါ\n\n"
-            f"Customer အကောင့် Register လုပ်ရန် OTP ကုဒ်မှာ:\n"
-            f"OTP: {otp_code}\n\n"
-            f"ဤကုဒ်ကို ၅ မိနစ်အတွင်း ပြန်ထည့်သွင်းပေးပါ။"
-        )
-        msg.attach(MIMEText(body, 'plain', 'utf-8'))
+#         body = (
+#             f"မင်္ဂလာပါ\n\n"
+#             f"Customer အကောင့် Register လုပ်ရန် OTP ကုဒ်မှာ:\n"
+#             f"OTP: {otp_code}\n\n"
+#             f"ဤကုဒ်ကို ၅ မိနစ်အတွင်း ပြန်ထည့်သွင်းပေးပါ။"
+#         )
+#         msg.attach(MIMEText(body, 'plain', 'utf-8'))
 
-        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
-        server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        print(f"[INFO] Register OTP email sent to {to_email}")
-    except Exception as e:
-        print(f"[ERROR] Failed to send OTP email to {to_email}: {e}")
-        raise
+#         server = smtplib.SMTP_SSL('smtp.gmail.com', 465, timeout=20)
+#         server.login(ADMIN_EMAIL, ADMIN_APP_PASSWORD)
+#         server.send_message(msg)
+#         server.quit()
+#         print(f"[INFO] Register OTP email sent to {to_email}")
+#     except Exception as e:
+#         print(f"[ERROR] Failed to send OTP email to {to_email}: {e}")
+#         raise
 
 
 def schedule_cart_reminder(user_id, to_email, customer_name, item_names, logout_time):
