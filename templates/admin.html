@@ -3,6 +3,14 @@
 {% block content %}
 {% from '_classification.html' import fields %}
 <style>
+    /* Admin dashboard spacing: keep the title clear of the global navigation. */
+    .admin-dashboard { padding-top: clamp(24px, 3vw, 42px); }
+    .admin-dashboard > .section-heading { align-items: flex-end; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 28px; }
+    .admin-dashboard > .section-heading .page-title { line-height: 1.15; }
+    .sales-period-card { border: 1px solid rgba(90, 45, 40, .12); border-radius: 16px; background: #fff; }
+    .sales-period-card .sales-value { font-size: clamp(1.35rem, 2vw, 1.8rem); font-weight: 750; }
+    @media (max-width: 575px) { .admin-dashboard { padding-top: 22px; } }
+
     .modern-tab-shell {
         background: #f4f5f7;
         padding: 6px;
@@ -69,6 +77,7 @@
     }
 </style>
 
+<div class="admin-dashboard">
 <div class="section-heading">
     <h1 class="page-title">Store Dashboard</h1>
     <a class="text-link" href="{{ url_for('index') }}">View shop {{ icon('arrow') }}</a>
@@ -130,72 +139,102 @@
 <div id="tab-overview" class="admin-tab-pane">
     {% if daily_sales_today is defined %}
     <div class="row g-3 mb-4">
+        <div class="col-12 col-md-4">
+            <div class="sales-period-card p-4 shadow-sm h-100">
+                <div class="small text-muted mb-2">တစ်နေ့ရောင်းငွေ (Daily Sales)</div>
+                <div class="text-muted small">ယနေ့ ရောင်းရငွေ</div>
+                <div class="sales-value text-success">{{ "{:,}".format(daily_sales_today or 0) }} Ks</div>
+                <span class="badge bg-dark mt-2">{{ today_str if today_str is defined else 'Today' }}</span>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="sales-period-card p-4 shadow-sm h-100">
+                <div class="small text-muted mb-2">တစ်ပတ်စာရောင်းငွေ (Weekly Sales)</div>
+                <div class="text-muted small">ယခုတစ်ပတ် စုစုပေါင်း</div>
+                <div class="sales-value text-primary">{{ "{:,}".format(weekly_sales or 0) }} Ks</div>
+                <span class="badge bg-light text-dark mt-2">{{ week_range_label }}</span>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="sales-period-card p-4 shadow-sm h-100">
+                <div class="small text-muted mb-2">လစဉ်ရောင်းငွေ (Monthly Sales)</div>
+                <div class="text-muted small">ယခုလ စုစုပေါင်း</div>
+                <div class="sales-value text-danger">{{ "{:,}".format(monthly_sales or 0) }} Ks</div>
+                <span class="badge bg-light text-dark mt-2">{{ month_label }}</span>
+            </div>
+        </div>
+    </div>
+    <div class="row g-3 mb-4">
         <div class="col-md-5">
             <div class="boutique-card p-4 shadow-sm h-100">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <h6 class="fw-bold mb-0">တစ်နေ့ရောင်းငွေ (Daily Sales)</h6>
-                    <span class="badge bg-dark">{{ today_str if today_str is defined else 'Today' }}</span>
-                </div>
-                <div class="p-3 rounded-3 border bg-light mb-3">
-                    <div class="text-muted small">ယနေ့ ရောင်းရငွေ</div>
-                    <div class="fs-4 fw-bold text-success">{{ "{:,}".format(daily_sales_today or 0) }} Ks</div>
-                </div>
-
+                <h6 class="fw-bold mb-3">ရက်စွဲအလိုက် ရောင်းငွေမှတ်တမ်း (Daily Sales History)</h6>
                 {% if daily_sales_history %}
-                <div class="small fw-semibold mb-2">ရက်စွဲအလိုက် ရောင်းငွေမှတ်တမ်း</div>
-                <div class="table-responsive" style="max-height: 220px; overflow-y: auto;">
+                <div class="table-responsive" style="max-height: 295px; overflow-y: auto;">
                     <table class="table table-sm table-bordered mb-0 small">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Date</th>
-                                <th class="text-end">ရောင်းငွေ</th>
-                            </tr>
-                        </thead>
+                        <thead class="table-light"><tr><th>Date</th><th class="text-end">ရောင်းငွေ</th></tr></thead>
                         <tbody>
                             {% for row in daily_sales_history %}
-                            <tr>
-                                <td>{{ row.date }}</td>
-                                <td class="text-end fw-semibold">{{ "{:,}".format(row.total) }} Ks</td>
-                            </tr>
+                            <tr><td>{{ row.date }}</td><td class="text-end fw-semibold">{{ "{:,}".format(row.total) }} Ks</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
-                {% else %}
-                <p class="text-muted small mb-0">ရောင်းချမှု မှတ်တမ်း မရှိသေးပါ။</p>
-                {% endif %}
+                {% else %}<p class="text-muted small mb-0">ရောင်းချမှု မှတ်တမ်း မရှိသေးပါ။</p>{% endif %}
             </div>
         </div>
-
         <div class="col-md-7">
             <div class="boutique-card p-4 shadow-sm h-100">
                 <h6 class="fw-bold mb-3">Customer လာဝယ်သည့် ရက်စွဲများ (Purchase Dates)</h6>
                 {% if customer_visit_dates %}
                 <div class="table-responsive" style="max-height: 295px; overflow-y: auto;">
                     <table class="table table-sm table-hover table-bordered mb-0 small">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Customer</th>
-                                <th>Group</th>
-                                <th class="text-center">Orders</th>
-                                <th>နောက်ဆုံး လာဝယ်သည့် Date</th>
-                            </tr>
-                        </thead>
+                        <thead class="table-light"><tr><th>Customer</th><th>Group</th><th class="text-center">Orders</th><th>နောက်ဆုံး လာဝယ်သည့် Date</th></tr></thead>
                         <tbody>
                             {% for c in customer_visit_dates %}
-                            <tr>
-                                <td><b>{{ c.name }}</b></td>
-                                <td><span class="badge bg-info text-dark">{{ c.group }}</span></td>
-                                <td class="text-center">{{ c.order_count }}</td>
-                                <td>{{ c.last_purchase_date }}</td>
-                            </tr>
+                            <tr><td><b>{{ c.name }}</b></td><td><span class="badge bg-info text-dark">{{ c.group }}</span></td><td class="text-center">{{ c.order_count }}</td><td>{{ c.last_purchase_date }}</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
-                {% else %}
-                <p class="text-muted small mb-0">Customer မှတ်တမ်း မရှိသေးပါ။</p>
-                {% endif %}
+                {% else %}<p class="text-muted small mb-0">Customer မှတ်တမ်း မရှိသေးပါ။</p>{% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Complete historical weekly and monthly sales dashboards -->
+    <div class="row g-3 mb-4">
+        <div class="col-lg-6">
+            <div class="boutique-card p-4 shadow-sm h-100">
+                <h6 class="fw-bold mb-3">အပတ်စဉ်အားလုံး၏ ရောင်းအား (All Weekly Sales)</h6>
+                {% if weekly_sales_history %}
+                <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                    <table class="table table-sm table-hover table-bordered mb-0">
+                        <thead class="table-light"><tr><th>အပတ်စဉ် / ရက်စွဲ</th><th class="text-end">စုစုပေါင်းရောင်းအား</th></tr></thead>
+                        <tbody>
+                            {% for row in weekly_sales_history %}
+                            <tr><td><div class="fw-semibold">{{ row.period }}</div><small class="text-muted">{{ row.label }}</small></td><td class="text-end fw-semibold">{{ "{:,}".format(row.total) }} Ks</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}<p class="text-muted small mb-0">အပတ်စဉ်ရောင်းအား မှတ်တမ်း မရှိသေးပါ။</p>{% endif %}
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="boutique-card p-4 shadow-sm h-100">
+                <h6 class="fw-bold mb-3">လစဉ်အားလုံး၏ ရောင်းအား (All Monthly Sales)</h6>
+                {% if monthly_sales_history %}
+                <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                    <table class="table table-sm table-hover table-bordered mb-0">
+                        <thead class="table-light"><tr><th>လ / ခုနှစ်</th><th class="text-end">စုစုပေါင်းရောင်းအား</th></tr></thead>
+                        <tbody>
+                            {% for row in monthly_sales_history %}
+                            <tr><td><div class="fw-semibold">{{ row.label }}</div><small class="text-muted">{{ row.period }}</small></td><td class="text-end fw-semibold">{{ "{:,}".format(row.total) }} Ks</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}<p class="text-muted small mb-0">လစဉ်ရောင်းအား မှတ်တမ်း မရှိသေးပါ။</p>{% endif %}
             </div>
         </div>
     </div>
@@ -340,7 +379,7 @@
             </div>
         </div>
         <small class="text-muted d-block mb-3">
-            Rule: VVIP (> 4,000,000 Ks ) • VIP (> 2,000,000 Ks ) • Normal (≥ 1,000,000 Ks) • New (< 1,000,000 Ks)
+            Rule: VVIP (≥ 600,000 Ks · 15%) • VIP (≥ 400,000 Ks · 10%) • Normal (≥ 200,000 Ks · 5%) • New (3%)
         </small>
         <h3 class="checkout-title">Customer analysis · {{ (customer_segments.values()|first).Method if customer_segments else 'No data' }}</h3>
         <p class="small">နောက်ဆုံးဝယ်ပြီး ရက်အရေအတွက်၊ ဝယ်ယူကြိမ်ရေနှင့် စုစုပေါင်းငွေကို တွက်ထားသည်။ ပယ်ဖျက်ထားသော အော်ဒါများ မပါပါ။ လျှော့ဈေးအဆင့် သီးခြားဖြစ်သည်။</p>
@@ -564,7 +603,6 @@
             <div class="col-md-3"><label class="small">Size XL Stock</label><input type="number" name="stock_XL" class="form-control" value="5"></div>
 
             <div class="col-md-6"><label class="small">Product Image</label><input type="file" name="image" class="form-control"></div>
-            <div class="col-md-3 d-flex align-items-end"><label class="form-check-label"><input type="checkbox" name="is_hot" class="form-check-input"> Hot Item</label></div>
             <div class="col-md-3 d-flex align-items-end"><button class="btn btn-gold w-100">Save Product</button></div>
         </form>
     </div>
@@ -615,21 +653,21 @@
                                     <label class="small mb-0">Stock</label>
                                     <input type="number" name="stock" value="{{ v.stock }}" min="0" class="form-control form-control-sm" style="width:75px;">
                                 </div>
-                              <details class="size-info-dropdown">
-                                  <summary class="small fw-semibold text-primary py-2">▼ {{ v.size }} Size Information ပြင်ရန်</summary>
-                                  <div class="row g-2 pt-2">
-                                     <div class="col-6"><label class="small">Weight (lb)</label><input name="weight_range" value="{{ v.weight_range or '' }}" class="form-control form-control-sm"></div>
-                                     {% set tg = (p.target_group or '')|lower %}
-                                     {% set cn = (p.category.name if p.category else '')|lower %}
-                                     {% set is_male = ('male' in tg or 'male' in cn) and ('female' not in tg) and ('female' not in cn) %}
-                                     {% if not is_male %}
-                                      <div class="col-6"><label class="small">ရင် (inch)</label><input name="bust" value="{{ v.bust or '' }}" class="form-control form-control-sm"></div>
-                                      <div class="col-6"><label class="small">ခါး (inch)</label><input name="waist" value="{{ v.waist or '' }}" class="form-control form-control-sm"></div>
-                                      <div class="col-6"><label class="small">တင် (inch)</label><input name="hip" value="{{ v.hip or '' }}" class="form-control form-control-sm"></div>
-                                      <div class="col-6"><label class="small">ပခုံးအကျယ် (inch)</label><input name="shoulder" value="{{ v.shoulder or '' }}" class="form-control form-control-sm"></div>
-                                    {% endif %}
-                                  </div>
-                                  <button class="btn btn-sm btn-outline-primary mt-2 w-100">Save Size Information</button>
+                                <details class="size-info-dropdown">
+                                    <summary class="small fw-semibold text-primary py-2">▼ {{ v.size }} Size Information ပြင်ရန်</summary>
+                                    <div class="row g-2 pt-2">
+                                        <div class="col-6"><label class="small">Weight (lb)</label><input name="weight_range" value="{{ v.weight_range or '' }}" class="form-control form-control-sm"></div>
+                                        {% set tg = (p.target_group or '')|lower %}
+                                        {% set cn = (p.category.name if p.category else '')|lower %}
+                                        {% set is_male = ('male' in tg or 'male' in cn) and ('female' not in tg) and ('female' not in cn) %}
+                                        {% if not is_male %}
+                                        <div class="col-6"><label class="small">ရင် (inch)</label><input name="bust" value="{{ v.bust or '' }}" class="form-control form-control-sm"></div>
+                                        <div class="col-6"><label class="small">ခါး (inch)</label><input name="waist" value="{{ v.waist or '' }}" class="form-control form-control-sm"></div>
+                                        <div class="col-6"><label class="small">တင် (inch)</label><input name="hip" value="{{ v.hip or '' }}" class="form-control form-control-sm"></div>
+                                        <div class="col-6"><label class="small">ပခုံးအကျယ် (inch)</label><input name="shoulder" value="{{ v.shoulder or '' }}" class="form-control form-control-sm"></div>
+                                        {% endif %}
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-primary mt-2 w-100">Save Size Information</button>
                                 </details>
                             </form>
                             {% endfor %}
@@ -665,7 +703,6 @@
                                     <div class="col-md-6"><label class="small">Pattern</label><input type="text" name="pattern" value="{{ p.pattern }}" class="form-control"></div>
                                     <div class="col-md-6"><label class="small">Occasion</label><input type="text" name="occasion" value="{{ p.occasion }}" class="form-control"></div>
                                     <div class="col-md-12"><label class="small">New Image</label><input type="file" name="image" class="form-control"></div>
-                                    <div class="col-md-12"><label><input type="checkbox" name="is_hot" {% if p.is_hot %}checked{% endif %}> Hot Item</label></div>
                                 </div>
                                 <div class="modal-footer"><button class="btn btn-primary">Save</button></div>
                             </form>
@@ -761,4 +798,5 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 });
 </script>
+</div>
 {% endblock %}
