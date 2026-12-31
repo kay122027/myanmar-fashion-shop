@@ -3,8 +3,9 @@
 {% block title %}Shop — Kay Kay Online Shopping{% endblock %}
 {% block content %}
 {% set category = request.args.get('category', '') %}
+{% set gender = selected_gender or '' %}
 {% set sort = request.args.get('sort', '') %}
-{% set browse_all = not (search_q or category or sort) %}
+{% set browse_all = not (search_q or category or gender or sort) %}
 
 {% if current_user and not current_user.is_admin %}
 <details class="membership mb-4">
@@ -15,13 +16,13 @@
   <div class="member-details" lang="my">
     <p>
       {% if user_group == 'VVIP' %}
-        ၅ ထည်ဝယ် ၁ ထည် အခမဲ့ ရရှိပါမည်။
+        စုစုပေါင်း ၆ သိန်း ပြည့်မီပြီးနောက် Order တိုင်း <b>15% OFF</b> ရရှိပါမည်။
       {% elif user_group == 'VIP' %}
-        ၃ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>15% OFF</b> ရရှိပါမည်။
+        စုစုပေါင်း ၄ သိန်း ပြည့်မီပြီးနောက် Order တိုင်း <b>10% OFF</b> ရရှိပါမည်။
       {% elif user_group == 'Normal' %}
-        ၂ သိန်းနှင့်အထက် ဝယ်ယူမှုတိုင်း <b>10% OFF</b> ရရှိပါမည်။
+        စုစုပေါင်း ၂ သိန်း ပြည့်မီပြီးနောက် Order တိုင်း <b>5% OFF</b> ရရှိပါမည်။
       {% else %}
-        ကြိုဆိုသောအားဖြင့် ဝယ်ယူမှုတိုင်း <b>5% OFF</b> ရရှိပါမည်။
+        New Customer အဖြစ် ဝယ်ယူမှုတိုင်း <b>3% OFF</b> ရရှိပါမည်။
       {% endif %}
     </p>
     <p>စုစုပေါင်းဝယ်ယူငွေ <b>{{ "{:,}".format(current_user.total_spent or 0) }} Ks</b> ({{ current_user.order_count }} ကြိမ်)</p>
@@ -49,8 +50,9 @@
   <h1 class="page-title">{{ 'Search results' if search_q else 'New Arrivals' if newest else 'The Collection' }}</h1>
   <form class="catalog-search" method="get" action="{{ url_for('index') }}" role="search">
     {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
-    
-    
+    {% if gender %}<input type="hidden" name="gender" value="{{ gender }}">{% endif %}
+    <input type="search" name="q" value="{{ search_q }}" placeholder="Search the collection" aria-label="Search the collection">
+    <button class="icon-button" type="submit" aria-label="Search collection">{{ icon('search') }}</button>
     <select name="sort" class="form-select" aria-label="Sort products" onchange="this.form.requestSubmit()">
       {% for key, title in [('', 'Featured'), ('newest', 'Newest first'), ('price-low', 'Price, low to high'), ('price-high', 'Price, high to low')] %}
         <option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ title }}</option>
@@ -58,13 +60,28 @@
     </select>
   </form>
 </div>
-<nav class="filters" aria-label="Filter by category">
-  <a href="{{ url_for('index', q=search_q or none, sort=sort or none) }}" {% if not category %}aria-current="true"{% endif %}>All</a>
-  {% for c in nav_categories %}
-  <a lang="my" href="{{ url_for('index', category=c.id, q=search_q or none, sort=sort or none) }}"
-     {% if category == c.id|string %}aria-current="true"{% endif %}>{{ c.name }}</a>
-  {% endfor %}
-</nav>
+<form class="shop-filter-bar" method="get" action="{{ url_for('index') }}" aria-label="Shop filters">
+  {% if search_q %}<input type="hidden" name="q" value="{{ search_q }}">{% endif %}
+  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+  <label class="shop-filter">
+    <span>Shop by</span>
+    <select name="gender" aria-label="Choose gender" onchange="this.form.category.value=''; this.form.requestSubmit()">
+      <option value="" {% if not gender %}selected{% endif %}>All</option>
+      <option value="Men" {% if gender == 'Men' %}selected{% endif %}>Men</option>
+      <option value="Women" {% if gender == 'Women' %}selected{% endif %}>Women</option>
+      <option value="Child" {% if gender == 'Child' %}selected{% endif %}>Child</option>
+    </select>
+  </label>
+  <label class="shop-filter">
+    <span>Categories</span>
+    <select name="category" aria-label="Choose category" onchange="this.form.requestSubmit()">
+      <option value="" {% if not category %}selected{% endif %}>All Categories</option>
+      {% for c in filter_categories %}
+      <option value="{{ c.id }}" {% if category == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</form>
 {% if browse_all and (popular_items or group_matched_items or rec_items) %}
 <div id="picks">
   {% for title, items in [('Popular Products', popular_items), ('Selected for You', group_matched_items), ('Customers Also Love', rec_items)] if items %}
