@@ -985,7 +985,7 @@ def auth():
             #     flash('Register အောင်မြင်ပါသည်။ Login ဝင်နိုင်ပါပြီ။', 'success')
             #     return redirect(url_for('auth', mode='login'))
 
-            # name = (request.form.get('name') or '').strip()
+            name = (request.form.get('name') or '').strip()
             reg_email = (request.form.get('email') or '').strip().lower()
             reg_password = request.form.get('password') or ''
             reg_gender = (request.form.get('gender') or '').strip()
@@ -1007,7 +1007,7 @@ def auth():
                 flash('Email ရှိပြီးသားဖြစ်ပါသည်။ Login ဝင်ပါ။', 'danger')
                 return render_template('login.html', mode='register', otp_sent=False, current_user=get_current_user())
             user = User(
-                name=reg_name,
+                name=name,
                 email=reg_email,
                 password=generate_password_hash(reg_password),
                 is_admin=False,
